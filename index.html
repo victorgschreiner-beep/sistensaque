@@ -1466,7 +1466,7 @@ function renderSilos(){
   h+='<div class="mrow">'+
     '<div class="mc"><div class="ml">Silos com produto</div><div class="mv cg">'+L.filter(function(x){return x.kg>1;}).length+' / '+L.length+'</div></div>'+
     '<div class="mc"><div class="ml">Granel</div><div class="mv">'+silT(kgG)+'</div></div>'+
-    '<div class="mc"><div class="ml">Ensaque / bag</div><div class="mv">'+silT(kgE)+'</div></div>'+
+    '<div class="mc"><div class="ml">Ensaque / bag com linha</div><div class="mv cb">'+ens.filter(function(x){return enc[x.tag];}).length+' / '+ens.length+'</div><div class="ms">'+ens.filter(function(x){return enc[x.tag];}).map(function(x){return enc[x.tag]+'→'+x.tag;}).join(' · ')+'</div></div>'+
     '<div class="mc"><div class="ml">Enchendo agora</div><div class="mv cb">'+Object.keys(enc).length+'</div><div class="ms">'+Object.keys(enc).map(function(t){return enc[t]+'→'+t;}).join(' · ')+'</div></div>'+
     '<div class="mc"><div class="ml">Acima da capacidade</div><div class="mv '+(acima.length?'co':'')+'">'+acima.length+'</div><div class="ms">baixa não lançada?</div></div>'+
     '<div class="mc"><div class="ml">Baixas fora do FIFO hoje</div><div class="mv '+(foraHoje.length?'cr':'')+'">'+foraHoje.length+'</div></div></div>';
@@ -1490,6 +1490,15 @@ function renderSilos(){
   function mapa(tit,arr,leg){
     var t='<div class="card"><div class="ch"><span class="ct">'+tit+'</span><span style="font-size:11px;color:#4a664a">'+leg+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px">';
     arr.forEach(function(x){
+      if(x.tipo==='ensaque'){   // ensaque: so a linha que esta caindo (saldo confundiria pela demora da baixa da sacaria)
+        var chE=enc[x.tag],rtE=chE&&SIL.rotas&&SIL.rotas[chE]||{},skE=rtE.cod_op||rtE.produto||'';
+        t+='<div onclick="silDetalhe(\''+silEsc(x.tag)+'\')" style="cursor:pointer;background:'+(chE?'#fff':'#f4f6f4')+';border:1.5px solid '+(chE?'#1f6feb':'#c8d8c8')+';border-radius:8px;padding:7px 8px;font-size:12px">'+
+          '<div style="display:flex;justify-content:space-between"><b>'+silEsc(x.tag)+'</b><span>'+(chE?'⬇':'')+'</span></div>'+
+          (chE?'<div style="color:#4a664a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+silEsc(rtE.desc_op||rtE.nome_produto||'')+'">'+silEsc(skE||'SKU não informado')+'</div>'+
+               '<div style="font-weight:700;font-size:13px;color:#1f6feb">caindo · '+silEsc(chE)+'</div>'+(rtE.op?'<div style="font-size:10px;color:#4a664a">OP '+silEsc(rtE.op)+'</div>':'')
+              :'<div style="color:#9aaa9a">sem linha</div>')+'</div>';
+        return;
+      }
       var cap=x.cap||0,pc=cap?Math.min(100,Math.round((x.kg||0)/cap*100)):null,ac=cap&&x.kg>cap,ch=enc[x.tag],pr=prox[x.tag]!==undefined;
       var bd=ac?'#d29922':(ch?'#1f6feb':(pr?'#024f2b':'#c8d8c8')),bg=x.kg>1?'#fff':'#f4f6f4';
       var rt=ch&&SIL.rotas&&SIL.rotas[ch]||{},skuRota=rt.cod_op||rt.produto||'';
@@ -1505,7 +1514,7 @@ function renderSilos(){
     return t+'</div></div>';
   }
   h+=mapa('Silos a granel',gran,'≈ azul = estimado pelo robô (Libracom ainda não lançado) · barra listrada = parte estimada')+
-     mapa('Silos de ensaque / bag',ens,'saldo = entrou pelo VC − ensacado (apontamentos da OP) · não usa o Libracom');
+     mapa('Silos de ensaque / bag',ens,'mostra só a linha que está caindo em cada ensaque');
   // divergencias estimado x Libracom
   if(SIL.div.length){
     var porL={};SIL.div.forEach(function(d){if(d.div_pct==null)return;var k=d.linha||'?';(porL[k]=porL[k]||{n:0,s:0,a:0}).n++;porL[k].s+=d.div_pct;porL[k].a+=Math.abs(d.div_pct);});
@@ -1517,7 +1526,7 @@ function renderSilos(){
     h+='</tbody></table></div></div>';
   }
   // movimentos
-  var mv=SIL.mov.filter(function(m){return !SIL.filtroMov||m.tag===SIL.filtroMov;}).slice(0,60);
+  var mv=SIL.mov.filter(function(m){return ['ensacado','residuo','ensacado_sem_silo'].indexOf(m.tipo)<0&&(!SIL.filtroMov||m.tag===SIL.filtroMov);}).slice(0,60);
   var TIP={entrada:['Entrada','bvd'],baixa:['Baixa','bam'],zerado:['Esvaziado','bam'],troca_sku:['Troca de SKU','bpx'],mistura:['⚠ Mistura','bvm'],ensacado:['Ensacado','bcz'],residuo:['Resíduo da OP','bam'],ensacado_sem_silo:['Ensacado sem silo','bvm']};
   h+='<div class="card"><div class="ch"><span class="ct">Movimentos'+(SIL.filtroMov?' — '+silEsc(SIL.filtroMov)+' <button class="btn bxs" onclick="SIL.filtroMov=\'\';renderSilos()">ver todos</button>':'')+'</span><span style="font-size:11px;color:#4a664a">entradas agrupadas pela leitura do Libracom (a cada 2 min)</span></div>'+
      '<div class="tw"><table><thead><tr><th>Quando</th><th>Silo</th><th>Movimento</th><th style="text-align:right">kg</th><th style="text-align:right">Saldo</th><th>Detalhe</th></tr></thead><tbody>';
@@ -1545,8 +1554,16 @@ function silDetalhe(tag){
   G('sil-mb').innerHTML='<div class="ms">Carregando…</div>';G('ov-silo').classList.add('on');
   DB.ref('silos_camadas/'+k).once('value').then(function(s){
     var cs=s.val()||{},arr=Object.keys(cs).sort(function(a,b){return a-b;}).map(function(i){return cs[i];});
+    if(x.tipo==='ensaque'){   // ensaque: linha caindo + OPs que entraram (sem saldo: a baixa da sacaria demora)
+      var le=silEnchendo()[tag],re=le&&SIL.rotas&&SIL.rotas[le]||{},he='<div class="mrow"><div class="mc"><div class="ml">Linha caindo agora</div><div class="mv" style="color:#1f6feb">'+(le?silEsc(le):'—')+'</div><div class="ms">'+(le?silEsc(re.cod_op||re.produto||'')+(re.op?' · OP '+silEsc(re.op):''):'nenhuma linha jogando neste ensaque')+'</div></div></div>';
+      var ult=arr.filter(function(c){return !c.anterior&&c.ini;}).slice(-10).reverse();
+      he+='<div class="ct" style="margin:6px 0">Últimas OPs que caíram neste ensaque</div><div class="tw"><table><thead><tr><th>OP / produto</th><th>Linha</th><th>Período</th></tr></thead><tbody>';
+      if(!ult.length)he+='<tr><td colspan="3" style="color:#4a664a">Nenhuma registrada.</td></tr>';
+      ult.forEach(function(c){he+='<tr><td>OP '+silEsc(c.op||'—')+'<div style="font-size:11px;color:#4a664a">'+silEsc(c.sku||'')+(c.desc?' · '+silEsc(c.desc):'')+'</div></td><td>'+silEsc(c.linha||'—')+'</td><td style="font-size:12px;white-space:nowrap">'+silDt(c.ini)+' até '+silDt(c.fim)+'</td></tr>';});
+      G('sil-mb').innerHTML=he+'</tbody></table></div>';return;
+    }
     var enc=silEnchendo()[tag],h='<div class="mrow">'+
-      (x.tipo==='ensaque'?'<div class="mc"><div class="ml">Saldo estimado</div><div class="mv" style="color:#1f6feb">≈ '+silKg(x.kg)+' kg</div><div class="ms">entrou pelo VC − ensacado (apontamentos)'+(x.cap?' · capacidade '+silKg(x.cap)+' kg':'')+'</div></div>'
+      (x.tipo==='ensaque'?'<div class="mc"><div class="ml">Linha caindo agora</div><div class="mv" style="color:#1f6feb">'+(enc?silEsc(enc):'—')+'</div><div class="ms">'+(enc&&SIL.rotas&&SIL.rotas[enc]?silEsc(SIL.rotas[enc].cod_op||SIL.rotas[enc].produto||'')+(SIL.rotas[enc].op?' · OP '+silEsc(SIL.rotas[enc].op):''):'nenhuma linha jogando neste ensaque')+'</div></div>'
       :x.pend>1?'<div class="mc"><div class="ml">Saldo estimado</div><div class="mv" style="color:#1f6feb">≈ '+silKg(x.kg)+' kg</div><div class="ms">Libracom '+silKg(x.kg_lib)+' kg + robô '+silKg(x.pend)+' kg desde '+silDt(x.pend_desde)+(x.cap?' · capacidade '+silKg(x.cap)+' kg':'')+'</div></div>'
         :'<div class="mc"><div class="ml">Saldo (Libracom)</div><div class="mv">'+silKg(x.kg)+' kg</div><div class="ms">'+(x.lib_ts?'lançado/lido '+silDt(x.lib_ts)+' · ':'')+(x.cap?'capacidade '+silKg(x.cap)+' kg':'')+'</div></div>')+
       '<div class="mc"><div class="ml">Com produto desde</div><div class="mv" style="font-size:16px">'+silDataTxt(x)+'</div></div>'+
