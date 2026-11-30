@@ -1613,7 +1613,8 @@ function silAvaliarDestino(op){
   silFifo().forEach(function(f){var c=f.silos.filter(function(s){return s.hab_dosagem!==false&&!enc[s.tag];});if(c.length)prox[f.sku]=c[0].tag;});
   SILOS.forEach(function(s){
     var tag=silTagDe(s),x=SIL.est[tag.replace(/[ .]/g,'_')]||{},row=parseInt(s,10),kg=x.kg||0,cap=x.cap||null,livre=cap!=null?cap-kg:null;
-    var o={s:s,tag:tag,x:x,alcance:row>=fx[0]&&row<=fx[1],bloq:'',score:0,motivo:''};
+    // linhas cruzam (conferido no CLP: L1 -> SL-11D, L4 -> SL-4C): todos os silos sao alcancaveis; fora da faixa = via cruzamento
+    var o={s:s,tag:tag,x:x,alcance:true,cruz:!(row>=fx[0]&&row<=fx[1]),bloq:'',score:0,motivo:''};
     if(!SIL.est[tag.replace(/[ .]/g,'_')])o.motivo='sem leitura do Libracom';
     if(x.hab_abast===false)o.bloq='abastecimento desabilitado no Libracom';
     else if(kg>1&&x.sku&&sku&&x.sku!==sku)o.bloq='tem outro produto: '+x.sku+' ('+silT(kg)+')';
@@ -1625,6 +1626,7 @@ function silAvaliarDestino(op){
       else if(x.sku===sku){o.score=60;o.motivo='mesmo SKU · cabe mais '+(livre!=null?silT(livre):'?');}
       if(o.score&&livre!=null&&prog>0&&livre<prog){o.score-=15;o.motivo+=' (não cabe a OP inteira)';}
       if(o.score&&enc[tag]&&enc[tag]!==lk){o.score=0;o.bloq='outra linha está enchendo ('+enc[tag]+')';}
+      if(o.score&&o.cruz){o.score-=10;o.motivo+=' · via cruzamento';}
     }
     info[s]=o;
   });
