@@ -1435,7 +1435,7 @@ function silDataTxt(x){return x.anterior?(silDataMan(x)?'antes do sistema · ~'+
 // FIFO por SKU: silos com saldo, do mais antigo para o mais novo
 function silFifo(){
   var g={},enc=silEnchendo();
-  silLista().forEach(function(x){if(!x.sku||!(x.kg>1))return;(g[x.sku]=g[x.sku]||{sku:x.sku,desc:x.desc||'',silos:[],kg:0}).silos.push(x);g[x.sku].kg+=x.kg;});
+  silLista().forEach(function(x){if(x.tipo==='ensaque'||!x.sku||!(x.kg>1))return;(g[x.sku]=g[x.sku]||{sku:x.sku,desc:x.desc||'',silos:[],kg:0}).silos.push(x);g[x.sku].kg+=x.kg;});
   return Object.keys(g).map(function(k){var o=g[k];
     o.silos.sort(function(a,b){return silIdade(a)<silIdade(b)?-1:silIdade(a)>silIdade(b)?1:silOrdemTag(a.tag,b.tag);});
     o.proximo=null;o.ambiguo=false;var cand=o.silos.filter(function(s){return s.hab_dosagem!==false&&!enc[s.tag];});
@@ -1487,8 +1487,8 @@ function renderSilos(){
   });
   h+='</div>';
   // mapas
-  function mapa(tit,arr){
-    var t='<div class="card"><div class="ch"><span class="ct">'+tit+'</span><span style="font-size:11px;color:#4a664a">≈ azul = estimado pelo robô (Libracom ainda não lançado) · barra listrada = parte estimada</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px">';
+  function mapa(tit,arr,leg){
+    var t='<div class="card"><div class="ch"><span class="ct">'+tit+'</span><span style="font-size:11px;color:#4a664a">'+leg+'</span></div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px">';
     arr.forEach(function(x){
       var cap=x.cap||0,pc=cap?Math.min(100,Math.round((x.kg||0)/cap*100)):null,ac=cap&&x.kg>cap,ch=enc[x.tag],pr=prox[x.tag]!==undefined;
       var bd=ac?'#d29922':(ch?'#1f6feb':(pr?'#024f2b':'#c8d8c8')),bg=x.kg>1?'#fff':'#f4f6f4';
@@ -1498,13 +1498,14 @@ function renderSilos(){
       t+='<div onclick="silDetalhe(\''+silEsc(x.tag)+'\')" style="cursor:pointer;background:'+bg+';border:1.5px solid '+bd+';border-radius:8px;padding:7px 8px;font-size:12px">'+
         '<div style="display:flex;justify-content:space-between"><b>'+silEsc(x.tag)+'</b><span>'+(pr?'🥇':'')+(ch?'⬇':'')+(ac?'⚠':'')+'</span></div>'+
         '<div style="color:#4a664a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+silEsc(x.sku_estimado?'SKU da OP (estimado pelo robô)':x.produto)+'">'+silEsc(skuTxt)+(x.sku_estimado||(x.kg<=1&&ch&&skuRota)?' <span style="font-size:9px;color:#1f6feb">(OP)</span>':'')+'</div>'+
-        '<div style="font-weight:700;font-size:14px'+(est?';color:#1f6feb':'')+'" title="'+(est?'Libracom '+silKg(x.kg_lib)+' kg + estimado pelo robô '+silKg(x.pend)+' kg (aguardando lançamento)':'Lançado no Libracom')+'">'+(x.kg>1?(est?'≈ ':'')+silT(x.kg):(ch?'<span style="font-size:11px;font-weight:500;color:#1f6feb">aguardando 1ª hora</span>':''))+'</div>'+
+        '<div style="font-weight:700;font-size:14px'+(est?';color:#1f6feb':'')+'" title="'+(x.tipo==='ensaque'?'Entrou pelo VC − ensacado (apontamentos do ensaque)':(est?'Libracom '+silKg(x.kg_lib)+' kg + estimado pelo robô '+silKg(x.pend)+' kg (aguardando lançamento)':'Lançado no Libracom'))+'">'+(x.kg>1?(est?'≈ ':'')+silT(x.kg):(ch&&x.tipo!=='ensaque'?'<span style="font-size:11px;font-weight:500;color:#1f6feb">aguardando 1ª hora</span>':''))+'</div>'+
         (pc!=null&&x.kg>1?'<div style="height:5px;background:#eef2ee;border-radius:3px;margin-top:3px;display:flex;overflow:hidden"><div style="height:5px;width:'+(ac?100:pLib)+'%;background:'+(ac?'#d29922':'#739630')+'"></div>'+(est&&!ac?'<div style="height:5px;width:'+pEst+'%;background:repeating-linear-gradient(45deg,#739630 0 3px,#cfe0b8 3px 6px)"></div>':'')+'</div>':'')+
         (ch?'<div style="font-size:10px;color:#1f6feb;margin-top:2px">enchendo · '+ch+'</div>':'')+'</div>';
     });
     return t+'</div></div>';
   }
-  h+=mapa('Silos a granel',gran)+mapa('Silos de ensaque / bag',ens);
+  h+=mapa('Silos a granel',gran,'≈ azul = estimado pelo robô (Libracom ainda não lançado) · barra listrada = parte estimada')+
+     mapa('Silos de ensaque / bag',ens,'saldo = entrou pelo VC − ensacado (apontamentos da OP) · não usa o Libracom');
   // divergencias estimado x Libracom
   if(SIL.div.length){
     var porL={};SIL.div.forEach(function(d){if(d.div_pct==null)return;var k=d.linha||'?';(porL[k]=porL[k]||{n:0,s:0,a:0}).n++;porL[k].s+=d.div_pct;porL[k].a+=Math.abs(d.div_pct);});
@@ -1517,12 +1518,14 @@ function renderSilos(){
   }
   // movimentos
   var mv=SIL.mov.filter(function(m){return !SIL.filtroMov||m.tag===SIL.filtroMov;}).slice(0,60);
-  var TIP={entrada:['Entrada','bvd'],baixa:['Baixa','bam'],zerado:['Esvaziado','bam'],troca_sku:['Troca de SKU','bpx'],mistura:['⚠ Mistura','bvm']};
+  var TIP={entrada:['Entrada','bvd'],baixa:['Baixa','bam'],zerado:['Esvaziado','bam'],troca_sku:['Troca de SKU','bpx'],mistura:['⚠ Mistura','bvm'],ensacado:['Ensacado','bcz'],residuo:['Resíduo da OP','bam'],ensacado_sem_silo:['Ensacado sem silo','bvm']};
   h+='<div class="card"><div class="ch"><span class="ct">Movimentos'+(SIL.filtroMov?' — '+silEsc(SIL.filtroMov)+' <button class="btn bxs" onclick="SIL.filtroMov=\'\';renderSilos()">ver todos</button>':'')+'</span><span style="font-size:11px;color:#4a664a">entradas agrupadas pela leitura do Libracom (a cada 2 min)</span></div>'+
      '<div class="tw"><table><thead><tr><th>Quando</th><th>Silo</th><th>Movimento</th><th style="text-align:right">kg</th><th style="text-align:right">Saldo</th><th>Detalhe</th></tr></thead><tbody>';
   if(!mv.length)h+='<tr><td colspan="6" style="color:#4a664a">Nenhum movimento registrado ainda.</td></tr>';
   mv.forEach(function(m){var t=TIP[m.tipo]||[m.tipo,'bcz'],det='';
     if(m.tipo==='troca_sku')det=silEsc(m.de)+' → '+silEsc(m.para);
+    else if(m.tipo==='ensacado'||m.tipo==='ensacado_sem_silo')det='OP '+silEsc(m.op||'—')+(m.linha?' · '+silEsc(m.linha):'')+(m.excedente?' <span class="badge bam">ensacou '+silKg(m.excedente)+' kg a mais que o VC jogou</span>':'')+(m.tipo==='ensacado_sem_silo'?' · nenhum silo de ensaque com esta OP':'');
+    else if(m.tipo==='residuo')det='OP '+silEsc(m.op||'—')+' concluída · sobra do estimado (VC − ensacado) zerada';
     else if(m.tipo==='mistura')det='<b style="color:#c0392b">tinha '+silEsc(m.de)+', entrou '+silEsc(m.para)+'</b> ('+silEsc(m.linha||'')+(m.op?' · OP '+silEsc(m.op):'')+')';
     else if(m.tipo==='entrada'&&m.est_kg!=null)det='Lançamento Libracom · robô estimava '+silKg(m.est_kg)+' kg'+(m.linha?' · Linha '+silEsc(m.linha):'');
     else if(m.camadas&&m.camadas.length)det=m.camadas.map(function(c){return (c.op?'OP '+silEsc(c.op):'anterior')+(c.lote?' / lote '+silEsc(c.lote):'')+': '+silKg(c.kg)+' kg';}).join(' · ');
@@ -1543,7 +1546,8 @@ function silDetalhe(tag){
   DB.ref('silos_camadas/'+k).once('value').then(function(s){
     var cs=s.val()||{},arr=Object.keys(cs).sort(function(a,b){return a-b;}).map(function(i){return cs[i];});
     var enc=silEnchendo()[tag],h='<div class="mrow">'+
-      (x.pend>1?'<div class="mc"><div class="ml">Saldo estimado</div><div class="mv" style="color:#1f6feb">≈ '+silKg(x.kg)+' kg</div><div class="ms">Libracom '+silKg(x.kg_lib)+' kg + robô '+silKg(x.pend)+' kg desde '+silDt(x.pend_desde)+(x.cap?' · capacidade '+silKg(x.cap)+' kg':'')+'</div></div>'
+      (x.tipo==='ensaque'?'<div class="mc"><div class="ml">Saldo estimado</div><div class="mv" style="color:#1f6feb">≈ '+silKg(x.kg)+' kg</div><div class="ms">entrou pelo VC − ensacado (apontamentos)'+(x.cap?' · capacidade '+silKg(x.cap)+' kg':'')+'</div></div>'
+      :x.pend>1?'<div class="mc"><div class="ml">Saldo estimado</div><div class="mv" style="color:#1f6feb">≈ '+silKg(x.kg)+' kg</div><div class="ms">Libracom '+silKg(x.kg_lib)+' kg + robô '+silKg(x.pend)+' kg desde '+silDt(x.pend_desde)+(x.cap?' · capacidade '+silKg(x.cap)+' kg':'')+'</div></div>'
         :'<div class="mc"><div class="ml">Saldo (Libracom)</div><div class="mv">'+silKg(x.kg)+' kg</div><div class="ms">'+(x.lib_ts?'lançado/lido '+silDt(x.lib_ts)+' · ':'')+(x.cap?'capacidade '+silKg(x.cap)+' kg':'')+'</div></div>')+
       '<div class="mc"><div class="ml">Com produto desde</div><div class="mv" style="font-size:16px">'+silDataTxt(x)+'</div></div>'+
       '<div class="mc"><div class="ml">Situação</div><div class="mv" style="font-size:15px">'+(enc?'Enchendo ('+enc+')':(x.kg>1?'Com saldo':'Vazio'))+'</div><div class="ms">'+(x.hab_dosagem===false?'descarga bloqueada no Libracom':'')+'</div></div></div>';
