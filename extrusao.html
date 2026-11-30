@@ -2098,6 +2098,14 @@ function renderLinhaCard(linha){
   var opAtivaFk=opAtiva?opAtiva.fbKey:null;
   e.apts.forEach(function(a){hist.push({tipo:"apt",hora:a.horaIni,d:a});});
   e.paradas.forEach(function(p){hist.push({tipo:"para",hora:p.horaIni,d:p});});
+  // Linha automática: paradas que o Libra Cloud detectou e o operador ainda não apontou o motivo
+  if(linhaAuto(linha)){
+    (AUTO_PAR[LK_DE[linha]]||[]).forEach(function(p){
+      if(p.motivoCod||p.semTurno) return;
+      if(!(SES&&SES.perfil==="admin")&&p.turno&&p.turno!==SES.turno&&!p.aberta) return;
+      hist.push({tipo:"pend",hora:p.horaIni,d:p});
+    });
+  }
   hist.sort(function(a,b){return a.hora>b.hora?1:-1;});
   // Mostra o histórico completo do turno pra todo mundo — sem limite de quantidade.
   // Antes só o admin via tudo (operador via só os últimos 8), o que fazia paradas
@@ -2109,7 +2117,14 @@ function renderLinhaCard(linha){
       h+='<div style="font-size:10px;font-weight:700;color:#4a664a;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Todos os turnos do dia ('+hist.length+' registros)</div>';
     }
     histVis.forEach(function(item){
-      if(item.tipo==="apt"){
+      if(item.tipo==="pend"){
+        var q=item.d;
+        h+='<div class="hist-item" style="background:#fdecea;border-left:5px solid #c0392b;justify-content:space-between;cursor:pointer" data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)">';
+        h+='<span class="hist-hora" style="color:#c0392b">'+q.horaIni+' → '+(q.aberta?'agora':q.horaFim)+'</span>';
+        h+='<span style="font-size:11px;font-weight:700;color:#c0392b;flex:1">⚠ '+(q.aberta?'Linha parada agora — ':'')+'Aguardando operador apontar a parada'+(q.minutos?' ('+q.minutos+' min)':'')+'</span>';
+        h+='<span style="background:#c0392b;color:#fff;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:700;flex-shrink:0">Apontar</span>';
+        h+='</div>';
+      } else if(item.tipo==="apt"){
         var a=item.d;
         var ef=efApontamento(a);
         var corEf=ef>=90?"#024f2b":ef>=70?"#d29922":"#c0392b";
