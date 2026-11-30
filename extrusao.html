@@ -447,6 +447,38 @@ body{font-family:"Segoe UI",sans-serif;background:#f0f4f0;color:#1a1a1a;min-heig
   </div>
 </div>
 
+<!-- ===== MODO AUTOMÁTICO (robô aponta pelo VC / Libra Cloud) ===== -->
+<div class="ov" id="m-par-auto">
+  <div class="modal" style="max-width:640px">
+    <div class="mh">🔴 Paradas detectadas — <span id="pa-linha-nome"></span></div>
+    <div class="hint" style="margin-bottom:8px">O horário vem do Libra Cloud. Você só escolhe o <b>motivo</b>.</div>
+    <div id="pa-lista" style="max-height:58vh;overflow:auto"></div>
+    <div class="mr" style="justify-content:space-between">
+      <button class="btn-cancel" id="pa-manual" title="Use só se a parada não aparecer na lista">+ Parada não detectada</button>
+      <button class="btn-cancel" onclick="fM('m-par-auto')">Fechar</button>
+    </div>
+  </div>
+</div>
+<div class="ov" id="m-troca-auto">
+  <div class="modal" style="max-width:560px">
+    <div class="mh">🔄 Troca de OP / Setup — <span id="ta-linha-nome"></span></div>
+    <div class="hint" id="ta-op-atual" style="margin-bottom:8px"></div>
+    <div class="fg"><label class="fl">OP nova</label><select class="fi" id="ta-op"></select></div>
+    <div class="fg"><label class="fl">Hora em que a 1ª batelada da OP nova passou no VC</label><input class="fi fi-big" type="time" id="ta-hora"></div>
+    <div class="fg"><label class="fl">A máquina parou para o setup?</label>
+      <select class="fi" id="ta-parou"><option value="sim">Sim — escolher a parada abaixo</option><option value="nao">Não — corte com a máquina rodando</option></select></div>
+    <div class="fg" id="ta-bloco-parada"><label class="fl">Parada do setup (detectada pelo Libra Cloud)</label><select class="fi" id="ta-parada"></select></div>
+    <div class="fg" id="ta-bloco-corte" style="display:none"><label class="fl">Reprocesso descartado no corte (kg)</label><input class="fi" type="number" id="ta-repr" min="0" value="0"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="ta-concluir" checked> Concluir a OP anterior na extrusão (ela terminou)</label>
+    <div class="hint" id="ta-info"></div>
+    <div class="hint" id="ta-erro" style="color:#c0392b;font-weight:700"></div>
+    <div class="mr">
+      <button class="btn-cancel" onclick="fM('m-troca-auto')">Cancelar</button>
+      <button class="btn-ok" id="ta-salvar" onclick="salvarTrocaAuto()">✔ Confirmar troca</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL SETUP -->
 <div class="ov" id="m-setup">
   <div class="modal">
@@ -1342,6 +1374,7 @@ function iniciarApp(){
   paramsQualCarregarFirebase();
   carregarOPs();
   carregarExtrusao();
+  autoIniciar();
   // Verifica e fecha paradas abertas do turno anterior
   setTimeout(function(){verificarParadasAbertas();}, 2000);
   iniciarRelogio();
@@ -1559,6 +1592,7 @@ function trocarDataFila(dt){
   LINHAS_USER.forEach(function(l){EST[l]={opAtiva:null,opAtivaTs:null,apts:[],paradas:[],qualid:[],totalOp:{}};});
   carregarOPs();
   carregarExtrusao();
+  autoIniciar();
   renderLinhas();
   toast("Fila do dia "+dt.split("-").reverse().join("/"),"ok");
 }
@@ -1959,7 +1993,7 @@ function renderLinhaCard(linha){
   var progInfoAtiva=opAtiva?getExtProgressoOP(opAtiva):{produzido:0,programado:0};
   var totalOpExt=progInfoAtiva.produzido;
   var progAtivaKg=opAtiva?(progInfoAtiva.programado||Number(opAtiva.prog)||0):0;
-  var paradaAberta=e.paradas.some(function(p){return !p.horaFim;});
+  var paradaAberta=e.paradas.some(function(p){return !p.horaFim;})||(linhaAuto(linha)&&(AUTO_PAR[LK_DE[linha]]||[]).some(function(p){return p.aberta;}));
   var statusTxt=paradaAberta?"EM PARADA":opAtiva?"PRODUZINDO":"SEM OP ATIVA";
   var statusCls=paradaAberta?"st-para":opAtiva?"st-prod":"st-idle";
   var nomeL=linha;
@@ -1996,12 +2030,23 @@ function renderLinhaCard(linha){
   }
 
   h+='<div class="btn-row">';
+  if(linhaAuto(linha)){
+    var onl=roboOnline(), nPend=paradasPendentesAuto(linha);
+    h+=onl?'<button class="btn btn-apt" style="opacity:.75" data-l="'+linha+'" onclick="cliqueAptAuto(this.dataset.l)" title="O robô aponta os kg pelo VC">🤖 Automático</button>'
+          :'<button class="btn btn-apt" style="background:#c0392b" data-l="'+linha+'" onclick="abrirApt(this.dataset.l)" title="Robô sem atualizar — aponte manualmente">⚡ Apontar (robô parado)</button>';
+    h+='<button class="btn btn-para" data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)">🔴 Paradas'+(nPend?' ('+nPend+')':'')+'</button>';
+  } else {
   h+='<button class="btn btn-apt" data-l="'+linha+'" onclick="abrirApt(this.dataset.l)">⚡ Apontar</button>';
   h+='<button class="btn btn-para" data-l="'+linha+'" onclick="abrirParada(this.dataset.l)">🔴 Parada</button>';
+  }
   var stQ=statusQualid(linha);
   var qLbl='🧪 Qualidade'+(stQ.ultimo?' ('+stQ.ultimo.hora+')':'');
   h+='<button class="btn btn-qualid'+(stQ.atrasada?' atrasada':'')+'" data-l="'+linha+'" onclick="abrirQualid(this.dataset.l)">'+qLbl+'</button>';
   h+='</div>';
+  if(linhaAuto(linha)){
+    h+='<button class="btn" data-l="'+linha+'" onclick="abrirTrocaAuto(this.dataset.l)" style="width:100%;margin-bottom:8px;background:#fff8e6;border:2px solid #d29922;color:#8a5a00;padding:8px;font-size:12px;font-weight:700;cursor:pointer;border-radius:8px">🔄 Troca de OP / Setup</button>';
+    h+=avisoAuto(linha);
+  }
   // Botão concluir OP — aparece quando tem apontamentos e OP não concluída
   // Botão aparece sempre que há OP ativa não concluída na extrusão
   // Não exige apontamentos — operador pode precisar concluir OP herdada sem apts no turno atual
@@ -2072,22 +2117,28 @@ function renderLinhaCard(linha){
         h+='<div class="hist-item hist-apt" style="justify-content:space-between'+(isOutraOp?';opacity:.7':'')+'">';
         // Badge de turno visível para admin
         if(isAdminRender) h+='<span style="font-size:9px;font-weight:700;background:#e8f0e8;color:#024f2b;padding:1px 5px;border-radius:4px;margin-right:3px;flex-shrink:0">T'+a.turno+'</span>';
-        h+='<span class="hist-hora">'+a.horaIni+' → '+a.horaFim+'</span>';
+        h+='<span class="hist-hora">'+(a.robo?'🤖 ':'')+a.horaIni+' → '+a.horaFim+'</span>';
         h+='<span class="hist-val">'+fN(a.real)+' kg</span>';
         h+='<span class="hist-info" style="color:'+corEf+'">'+ef+'% meta</span>';
         if(a.opNum) h+='<button type="button" class="op-link" data-op="'+a.opNum+'" title="Ver produto e histórico da ordem" onclick="abrirOpInfo(this.dataset.op)" style="font-size:10px;color:'+(isOutraOp?"#c0392b":"#739630")+';margin-left:4px">'+a.opNum+'</button>';
+        if(!a.robo||isAdminRender){
         h+='<button data-fk="'+a.fbKey+'" onclick="editarAptOperador(this.dataset.fk)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:4px">✏️</button>';
-        h+='<button data-fk="'+a.fbKey+'" onclick="excluirAptOperador(this.dataset.fk)" style="background:#c0392b;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:2px">🗑</button>';
+        if(!a.robo) h+='<button data-fk="'+a.fbKey+'" onclick="excluirAptOperador(this.dataset.fk)" style="background:#c0392b;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:2px">🗑</button>';
+        }
         h+='</div>';
       } else {
         var p=item.d;
         h+='<div class="hist-item hist-para" style="justify-content:space-between">';
         if(isAdminRender) h+='<span style="font-size:9px;font-weight:700;background:#fde8d0;color:#c0392b;padding:1px 5px;border-radius:4px;margin-right:3px;flex-shrink:0">T'+p.turno+'</span>';
-        h+='<span class="hist-hora">'+p.horaIni+' → '+(p.horaFim||'...')+'</span>';
+        h+='<span class="hist-hora">'+(p.robo?'🤖 ':'')+p.horaIni+' → '+(p.horaFim||'...')+'</span>';
         h+='<span class="hist-info" style="flex:1">'+p.descricao+(p.obs?' — '+p.obs:'')+'</span>';
         if(p.reprocessoKg) h+='<span style="font-size:10px;font-weight:700;color:#8a5a00;background:#fff3cd;padding:1px 6px;border-radius:4px;margin-right:4px;flex-shrink:0">♻ '+fN(p.reprocessoKg)+'kg'+(p.reprocessoOpNum?' · '+p.reprocessoOpNum:'')+'</span>';
+        if(p.robo){
+        h+='<button data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)" title="Alterar o motivo" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
+        } else {
         h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
         h+='<button data-fk="'+p.fbKey+'" onclick="excluirParadaOperador(this.dataset.fk)" style="background:#c0392b;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:2px">🗑</button>';
+        }
         h+='</div>';
       }
     });
@@ -2329,6 +2380,7 @@ function _renderSelOp(linha){
 
 function selecionarOpAtiva(linha,fbKey){
   if(!EST[linha]) return;
+  if(linhaAuto(linha)&&!_TROCA_BYPASS){ abrirTrocaAuto(linha,fbKey); return; }
   var opAtualFk=EST[linha].opAtiva;
   // Bloqueia se já existe outra OP ativa na linha (não concluída na extrusão)
   if(opAtualFk && opAtualFk!==fbKey && !opConcluidaNaExt(opAtualFk)){
@@ -2381,6 +2433,7 @@ function editarAptOperador(fbKey){
   DB.ref("extrusao_apts/"+fbKey).once("value").then(function(s){
     if(!s.exists()){toast("Apontamento não encontrado","err");return;}
     var a=s.val();
+    _EDIT_APT_ROBO=!!a.robo;
     var nomeL=(a.linha||"");
     var ef=a.metaH?Math.round((Number(a.real)||0)/a.metaH*100):0;
     G("edit-apt-info").innerHTML=
@@ -2414,6 +2467,7 @@ function salvarEditApt(){
   if(!fbKey){toast("Erro: fbKey não encontrado","err");return;}
   if(!DB){toast("Firebase não conectado","err");return;}
   var updates={real:real,obs:obs};
+  if(_EDIT_APT_ROBO) updates.travado=true;   // correção do admin em registro do robô: o robô não mexe mais
   if(hi) updates.horaIni=hi;
   if(hf) updates.horaFim=hf;
   DB.ref("extrusao_apts/"+fbKey).update(updates).then(function(){
@@ -2966,6 +3020,202 @@ function salvarParada(){
     }catch(eChamado){/* nunca deve travar o registro da parada por causa disso */}
   })
     .catch(function(e){toast("Erro: "+e.message,"err");});
+}
+
+// ══════════════════════════════════════════════════════════════════════
+// MODO AUTOMÁTICO — o robô (PC do Libracom) aponta os kg pelo VC do Libra Cloud
+// e detecta as paradas. O operador só: (1) escolhe o MOTIVO das paradas e
+// (2) faz a TROCA DE OP informando a hora em que a 1ª batelada da OP nova passou no VC.
+// Ligado/desligado no config do robô ("oficial" + "linhas_oficiais") — a tela só segue o que o robô publica
+// em extauto_robo. Se o robô parar (> ROBO_TOL_MIN sem ciclo), a linha volta a aceitar apontamento manual.
+// ══════════════════════════════════════════════════════════════════════
+var LK_DE={"Linha 1 (E-240)":"L1","Linha 2 (E-200)":"L2","Linha 4 (Andritz I)":"L4","Linha 5 (Andritz II)":"L5"};
+var ROBO_EXT=null, AUTO_PAR={}, _AUTO_REF=null, _TROCA_BYPASS=false, _EDIT_APT_ROBO=false, ROBO_TOL_MIN=20, _TA=null;
+function linhaAuto(linha){return !!(ROBO_EXT&&ROBO_EXT.oficial&&(ROBO_EXT.linhasOficiais||[]).indexOf(LK_DE[linha])>=0);}
+function roboMin(){return ROBO_EXT&&ROBO_EXT.ultimoCiclo?Math.round((Date.now()-ROBO_EXT.ultimoCiclo)/6e4):null;}
+function roboOnline(){var m=roboMin();return m!=null&&m<=ROBO_TOL_MIN&&ROBO_EXT.ok!==false;}
+function hmMs(ms){if(!ms)return"—";var d=new Date(ms);return pad(horaBrasilia(d))+":"+pad(minutoBrasilia(d));}
+function escA(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function paradasPendentesAuto(linha){return (AUTO_PAR[LK_DE[linha]]||[]).filter(function(p){return !p.motivoCod&&!p.aberta&&!p.semTurno;}).length;}
+function avisoAuto(linha){
+  if(roboOnline()) return '<div style="font-size:11px;color:#4a664a;background:#eef6ee;border-radius:6px;padding:6px 8px;margin-bottom:8px">🤖 Kg apontado pelo robô a cada hora fechada (VC'+({"L1":1,"L2":2,"L4":4,"L5":5}[LK_DE[linha]]||"")+'). Você só informa o <b>motivo das paradas</b> e a <b>troca de OP</b>.</div>';
+  var m=roboMin();
+  return '<div style="font-size:12px;color:#fff;background:#c0392b;border-radius:6px;padding:7px 9px;margin-bottom:8px;font-weight:700">⚠ Robô sem atualizar '+(m!=null?'há '+m+' min':'')+' — aponte manualmente os kg até ele voltar (ele não sobrescreve o que você apontar).</div>';
+}
+function cliqueAptAuto(linha){
+  if(SES&&SES.perfil==="admin"){ if(confirm("Esta linha é apontada pelo robô. Lançar apontamento MANUAL mesmo assim? (o robô não grava a hora que tiver apontamento manual)")) abrirApt(linha); return; }
+  toast("Os kg são apontados pelo robô a cada hora fechada. Você só registra o motivo das paradas e a troca de OP.","ok");
+}
+function autoIniciar(){
+  if(!DB) return;
+  if(!autoIniciar._robo){ autoIniciar._robo=true;
+    DB.ref("extauto_robo").on("value",function(s){ROBO_EXT=s.val();renderLinhas();});
+    setInterval(function(){renderLinhas();},60000);   // status do robô muda com o tempo
+  }
+  if(_AUTO_REF) _AUTO_REF.off();
+  AUTO_PAR={};
+  _AUTO_REF=DB.ref("extauto_paradas").orderByChild("dia").equalTo(DT_FILA||hoje());
+  _AUTO_REF.on("value",function(s){
+    var v=s.val()||{};AUTO_PAR={};
+    Object.keys(v).forEach(function(k){var p=v[k];if(p&&p.lk){(AUTO_PAR[p.lk]=AUTO_PAR[p.lk]||[]).push(Object.assign({key:k},p));}});
+    Object.keys(AUTO_PAR).forEach(function(lk){AUTO_PAR[lk].sort(function(a,b){return (a.tsIni||0)-(b.tsIni||0);});});
+    renderLinhas();
+    if(G("m-par-auto").classList.contains("on")&&!document.activeElement.closest("#pa-lista")) desenharParadasAuto();
+  });
+}
+
+/* ---------- PARADAS: só o motivo ---------- */
+var _PA_LINHA=null;
+function abrirParadasAuto(linha){
+  _PA_LINHA=linha;
+  G("pa-linha-nome").textContent=linha;
+  G("pa-manual").onclick=function(){fM("m-par-auto");abrirParada(linha);};
+  desenharParadasAuto();
+  aM("m-par-auto");
+}
+function opcoesMotivoAuto(sel){
+  var g={};PARADAS.forEach(function(p){(g[p.grupo]=g[p.grupo]||[]).push(p);});
+  var h='<option value="">— escolha o motivo —</option>';
+  Object.keys(g).sort().forEach(function(gr){h+='<optgroup label="'+escA(gr)+'">';g[gr].forEach(function(p){h+='<option value="'+p.cod+'"'+(String(sel)===String(p.cod)?' selected':'')+'>'+escA(p.desc)+'</option>';});h+='</optgroup>';});
+  return h;
+}
+function desenharParadasAuto(){
+  var lk=LK_DE[_PA_LINHA], ps=(AUTO_PAR[lk]||[]).slice().reverse(), h="";
+  if(!ps.length) h='<div style="padding:18px;text-align:center;color:#4a664a">Nenhuma parada detectada nesta linha hoje.</div>';
+  ps.forEach(function(p){
+    var tit='<b>'+escA(p.horaIni)+' → '+(p.aberta?'agora':escA(p.horaFim))+'</b> · '+(p.minutos||0)+' min '+(p.turno?'· T'+p.turno:'· sem turno')+
+      (p.continuacao?' <span class="hint">(continuação do turno anterior)</span>':'')+(p.continua?' <span class="hint">(continua no próximo turno)</span>':'');
+    var st='border:1px solid #e5e5e5;border-radius:8px;padding:8px 10px;margin-bottom:6px;';
+    if(p.aberta){h+='<div style="'+st+'background:#fff3cd">⏸ '+tit+' — <b>em andamento</b>, classifique quando a linha voltar.</div>';return;}
+    if(p.semTurno&&!p.motivoCod){h+='<div style="'+st+'background:#f3f4f6;color:#6b7280">'+tit+' — fora do horário dos turnos, não precisa de motivo.</div>';return;}
+    if(p.motivoCod){
+      var orig=p.origem==="manual"?'copiado da parada lançada à mão':(p.classifPor||"");
+      h+='<div style="'+st+'background:#eef6ee">'+tit+'<div style="margin-top:4px">✔ <b>'+escA(p.motivoCod+" · "+(p.motivoDesc||""))+'</b>'+(p.obs?' — '+escA(p.obs):'')+
+        (p.reprocessoKg?' · ♻ '+fN(p.reprocessoKg)+' kg':'')+' <span class="hint">('+escA(orig)+')</span>'+
+        (p.origem==="manual"?'':' <button class="btn-cancel" style="padding:2px 8px;font-size:11px" data-k="'+escA(p.key)+'" onclick="editarMotivoAuto(this.dataset.k)">alterar</button>')+'</div></div>';
+      return;
+    }
+    h+='<div style="'+st+'background:#fff">'+tit+formMotivoAuto(p,null)+'</div>';
+  });
+  G("pa-lista").innerHTML=h;
+}
+function formMotivoAuto(p,sel){
+  var k=escA(p.key);
+  return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+
+    '<select class="fi" style="flex:2;min-width:200px" id="pa-mot-'+k+'">'+opcoesMotivoAuto(sel)+'</select>'+
+    '<input class="fi" style="flex:2;min-width:140px" id="pa-obs-'+k+'" placeholder="Observação" value="'+escA(p.obs||"")+'">'+
+    '<input class="fi" style="width:110px" type="number" min="0" id="pa-rep-'+k+'" placeholder="Reproc. kg" value="'+(p.reprocessoKg||"")+'" title="Reprocesso gerado nesta parada (kg)">'+
+    '<button class="btn-ok" style="padding:6px 12px" data-k="'+k+'" onclick="salvarMotivoAuto(this.dataset.k)">Salvar</button></div>';
+}
+function editarMotivoAuto(key){
+  var p=(AUTO_PAR[LK_DE[_PA_LINHA]]||[]).filter(function(x){return x.key===key;})[0]; if(!p) return;
+  desenharParadasAuto();
+  var html=formMotivoAuto(p,p.motivoCod);
+  var alvo=[].slice.call(G("pa-lista").querySelectorAll('[data-k="'+key+'"]'))[0];
+  if(alvo&&alvo.parentNode) alvo.parentNode.insertAdjacentHTML("beforeend",html);
+}
+function salvarMotivoAuto(key){
+  var lk=LK_DE[_PA_LINHA], p=(AUTO_PAR[lk]||[]).filter(function(x){return x.key===key;})[0];
+  var cod=G("pa-mot-"+key).value, m=PARADAS.filter(function(x){return String(x.cod)===String(cod);})[0];
+  if(!m){toast("Escolha o motivo","err");return;}
+  var rep=parseInt(G("pa-rep-"+key).value)||0;
+  var upd={motivoCod:String(m.cod),motivoDesc:m.desc,motivoGrupo:m.grupo,obs:G("pa-obs-"+key).value||"",classifPor:SES.login,
+           classifTs:agora(),origem:"tela",auto:null,reprocessoKg:rep||null,
+           reprocessoOpFbKey:null,reprocessoOpNum:null};   // o robô vincula o reprocesso à OP que rodava na hora da parada
+  DB.ref("extauto_paradas/"+key).update(upd).then(function(){
+    toast("Motivo salvo — o robô lança no sistema em até 3 min","ok");
+    if(document.activeElement) document.activeElement.blur();
+    setTimeout(desenharParadasAuto,50);
+    registrarLog("parada_auto","Motivo "+m.cod+" na parada "+(p?p.horaIni+"-"+p.horaFim:key)+" — "+_PA_LINHA,"");
+  }).catch(function(er){toast("Erro: "+er.message,"err");});
+}
+
+/* ---------- TROCA DE OP: OP nova + hora da 1ª batelada no VC ---------- */
+function abrirTrocaAuto(linha,fkSel){
+  var lk=LK_DE[linha], e=EST[linha]||{};
+  var atual=e.opAtiva?(OPS.find(function(o){return o.fbKey===e.opAtiva;})||e.opAtivaCache||{fbKey:e.opAtiva,id:e.opAtiva}):null;
+  _TA={linha:linha,lk:lk,atual:atual,ultTs:0};
+  G("ta-linha-nome").textContent=linha;
+  G("ta-op-atual").innerHTML=atual?'OP atual: <b>'+escA(atual.id)+'</b> '+escA(atual.desc||atual.cod||""):'Nenhuma OP ativa na linha.';
+  var ops=getOpsLinha(linha).filter(function(o){return !atual||o.fbKey!==atual.fbKey;});
+  G("ta-op").innerHTML='<option value="">— escolha a OP nova —</option>'+ops.map(function(o){return '<option value="'+o.fbKey+'">'+escA(o.id+" — "+(o.desc||o.cod)+(o.lote?" · lote "+o.lote:""))+'</option>';}).join("");
+  if(fkSel) G("ta-op").value=fkSel;
+  G("ta-hora").value=horaAtual();
+  G("ta-concluir").checked=!!atual; G("ta-concluir").disabled=!atual;
+  G("ta-repr").value=0; G("ta-erro").textContent=""; G("ta-salvar").dataset.conf="";
+  // paradas das últimas 8 h para marcar como setup
+  var limite=Date.now()-8*36e5, ps=(AUTO_PAR[lk]||[]).filter(function(p){return (p.tsIni||0)>=limite&&!p.semTurno;}).slice().reverse();
+  G("ta-parada").innerHTML=ps.length?ps.map(function(p){return '<option value="'+escA(p.key)+'">'+escA(p.horaIni+" → "+(p.aberta?"agora":p.horaFim)+" · "+(p.minutos||0)+" min"+(p.motivoCod?" · "+p.motivoDesc:""))+'</option>';}).join(""):'<option value="">nenhuma parada detectada nas últimas 8 h</option>';
+  G("ta-parou").value=ps.length?"sim":"nao";
+  G("ta-parou").onchange=function(){var s=G("ta-parou").value==="sim";G("ta-bloco-parada").style.display=s?"":"none";G("ta-bloco-corte").style.display=s?"none":"";};
+  G("ta-parou").onchange();
+  G("ta-hora").oninput=function(){G("ta-erro").textContent="";G("ta-salvar").dataset.conf="";infoTroca();};
+  infoTroca();
+  if(DB&&lk) DB.ref("extauto_trocas/"+lk).orderByChild("ts").limitToLast(3).once("value").then(function(s){
+    s.forEach(function(c){var v=c.val();if(v&&v.status!=="excluida"&&v.ts>_TA.ultTs){_TA.ultTs=v.ts;_TA.ultOp=v.opNum;}});
+  });
+  aM("m-troca-auto");
+}
+function tsDaHoraTroca(hm){
+  var p=hm.split(":"),d=new Date(),t=new Date(dataBrasilia(d)+"T"+pad(p[0])+":"+pad(p[1])+":00-03:00").getTime();
+  if(t>Date.now()+60000) t-=864e5;
+  return t;
+}
+function infoTroca(){
+  var h=G("ta-hora").value;if(!h){G("ta-info").textContent="";return;}
+  var min=Math.round((Date.now()-tsDaHoraTroca(h))/6e4);
+  G("ta-info").textContent="Tudo que passou no VC a partir de "+h+(min>2?" ("+min+" min atrás)":"")+" vai para a OP nova; antes disso fica na OP atual.";
+}
+function setAtivaDireto(linha,fbKey){
+  _TROCA_BYPASS=true;
+  try{
+    var e=EST[linha]; var conc=e.opAtiva&&e.opAtiva!==fbKey&&!opConcluidaNaExt(e.opAtiva);
+    if(conc){   // OP anterior não foi concluída (vai voltar depois): troca a ativa sem bloquear
+      e.opAtiva=null;
+    }
+    selecionarOpAtiva(linha,fbKey);
+  } finally { _TROCA_BYPASS=false; }
+}
+function salvarTrocaAuto(){
+  var T=_TA; if(!T) return;
+  var fk=G("ta-op").value, h=G("ta-hora").value, nova=OPS.find(function(o){return o.fbKey===fk;});
+  if(!nova){G("ta-erro").textContent="Escolha a OP nova";return;}
+  if(!h){G("ta-erro").textContent="Informe a hora em que a 1ª batelada passou no VC";return;}
+  var t=tsDaHoraTroca(h);
+  if(Date.now()-t>12*36e5){G("ta-erro").textContent="Horário de mais de 12 h atrás — peça ao administrador para corrigir.";return;}
+  if(T.ultTs&&t<=T.ultTs){G("ta-erro").textContent="Esse horário é antes da última troca registrada ("+hmMs(T.ultTs)+" → "+(T.ultOp||"")+").";return;}
+  var parou=G("ta-parou").value==="sim", pk=G("ta-parada").value, rep=parseInt(G("ta-repr").value)||0;
+  if(parou&&!pk){G("ta-erro").textContent="Escolha a parada do setup ou marque que a máquina não parou";return;}
+  if(Date.now()-t>15*6e4&&G("ta-salvar").dataset.conf!=="1"){G("ta-erro").textContent="Troca retroativa ("+h+"): confira o horário e clique em Confirmar de novo.";G("ta-salvar").dataset.conf="1";return;}
+  var atual=T.atual, dt=DT_FILA||hoje(), upd={};
+  var trocaKey=DB.ref("extauto_trocas/"+T.lk).push().key;
+  upd["extauto_trocas/"+T.lk+"/"+trocaKey]={ts:t,hora:h,tipo:"vc",opFbKey:nova.fbKey,opNum:nova.id,desc:nova.desc||"",cod:nova.cod||"",lote:nova.lote||"",
+    anteriorOpFbKey:atual?atual.fbKey:null,anteriorOpNum:atual?atual.id:null,parou:parou,por:SES.login,criadoEm:agora()};
+  if(parou){
+    upd["extauto_paradas/"+pk+"/motivoCod"]="1"; upd["extauto_paradas/"+pk+"/motivoDesc"]="Troca de Formato (SETUP)";
+    upd["extauto_paradas/"+pk+"/motivoGrupo"]="Setup"; upd["extauto_paradas/"+pk+"/classifPor"]=SES.login;
+    upd["extauto_paradas/"+pk+"/classifTs"]=agora(); upd["extauto_paradas/"+pk+"/origem"]="tela"; upd["extauto_paradas/"+pk+"/auto"]=null;
+    upd["extauto_paradas/"+pk+"/obs"]="Setup "+(atual?atual.id:"")+" → "+nova.id;
+  } else {
+    var key=DB.ref("extrusao_paradas").push().key;
+    upd["extrusao_paradas/"+key]={id:uid(),linha:T.linha,turno:turnoDeHora(h),data:dt,horaIni:h,horaFim:h,codMotivo:1,descricao:"Troca de Formato (SETUP)",
+      obs:"Setup sem parar a máquina (corte) "+(atual?atual.id:"")+" → "+nova.id,minutos:0,operador:SES.login,ts:agora(),
+      reprocessoKg:rep,reprocessoOpFbKey:atual&&rep?atual.fbKey:"",reprocessoOpNum:atual&&rep?atual.id:"",operadorFechamento:SES.login};
+  }
+  if(atual&&G("ta-concluir").checked){
+    upd["extrusao_op_concluida/"+atual.fbKey]={linha:T.linha,turno:SES.turno,data:dt,operador:SES.login,ts:agora(),porTroca:true};
+  }
+  DB.ref().update(upd).then(function(){
+    if(atual&&G("ta-concluir").checked){
+      var reg=upd["extrusao_op_concluida/"+atual.fbKey];
+      EST[T.linha].opConcluidaExt=EST[T.linha].opConcluidaExt||{}; EST[T.linha].opConcluidaExt[atual.fbKey]=reg; OP_CONCLUIDAS_EXT[atual.fbKey]=reg;
+    }
+    setAtivaDireto(T.linha,nova.fbKey);
+    if(!parou&&rep&&atual) recalcularReprocessoOp(atual.fbKey);
+    registrarLog("troca_op_auto","Troca "+(atual?atual.id:"-")+" → "+nova.id+" · VC "+h+" · "+T.linha,"");
+    fM("m-troca-auto");
+    toast("Troca registrada: a partir de "+h+" no VC é a OP "+nova.id,"ok");
+  }).catch(function(er){toast("Erro: "+er.message,"err");});
 }
 
 // ── SETUP ─────────────────────────────────────────────────
