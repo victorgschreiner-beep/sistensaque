@@ -430,7 +430,7 @@ function renderLinha(linha){
     totalTurno+=vivo.kg; nApts=Object.keys(hrs).length+vivo.horas;
     var abertaAuto=(AUTO_PAR[LK[linha]]||[]).find(function(p){return p.aberta&&!p.semTurno;});
     if(!paradaAberta&&abertaAuto) paradaAberta=abertaAuto.motivoCod
-      ?{horaIni:abertaAuto.horaIni,descricao:abertaAuto.motivoDesc+(abertaAuto.obs?" — "+abertaAuto.obs:"")}
+      ?{horaIni:abertaAuto.horaIni,descricao:abertaAuto.motivoDesc+(abertaAuto.obs?" — "+abertaAuto.obs:"")+(abertaAuto.fimManualHora?" · até "+abertaAuto.fimManualHora:"")}
       :{horaIni:abertaAuto.horaIni,descricao:"⚠ Aguardando operador apontar a parada",auto:true};
   }
   var metaAcum=Math.round(metaH*nApts);
@@ -539,6 +539,16 @@ function renderLinha(linha){
   }
   h+='</div>';
 
+  // Previsão de fim da OP (robô) — 60/30 min antes na máquina
+  var pv=ROBO&&ROBO.linhas&&ROBO.linhas[LK[linha]]&&ROBO.linhas[LK[linha]].previsao;
+  if(pv&&linhaAuto(linha)&&(pv.falta<=0||(pv.minMaq!=null&&pv.minMaq<=60))){
+    var urg=pv.falta<=0||pv.minMaq<=30;
+    h+='<div style="background:'+(urg?'#c0392b':'#5a4500')+';border:1px solid '+(urg?'#ff6b5b':'#d29922')+';border-radius:8px;padding:6px 10px;width:100%;text-align:center;'+(urg?'animation:flicker 1.5s infinite':'')+'">';
+    h+='<div style="font-size:12px;color:#fff;font-weight:800">'+(pv.falta<=0?'🎯 PROGRAMADO ATINGIDO — TROCAR OP':'⏰ OP ACABA EM ~'+Math.max(pv.minMaq,0)+' MIN ('+pv.horaMaq+')')+'</div>';
+    if(pv.proxOp) h+='<div style="font-size:10px;color:#ffe9b3;margin-top:2px">Próxima: '+pv.proxOp+'</div>';
+    h+='</div>';
+  }
+
   // Motivo da parada ativa
   if(paradaAberta){
     h+='<div style="background:'+(paradaAberta.auto?'#c0392b':'#1a0808')+';border:1px solid #c0392b;border-radius:8px;padding:6px 10px;width:100%;text-align:center">';
@@ -565,7 +575,7 @@ function renderRodape(){
       }
     });
     if(linhaAuto(linha)) (AUTO_PAR[LK[linha]]||[]).forEach(function(p){
-      if(p.aberta&&p.motivoCod&&!p.semTurno) todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:"...",desc:p.motivoDesc+" (em andamento)",min:0});
+      if(p.aberta&&p.motivoCod&&!p.semTurno) todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:p.fimManualHora||"...",desc:p.motivoDesc+" (em andamento)",min:0});
     });
     if(linhaAuto(linha)) pendentesAuto(linha,turnoAtual()).forEach(function(p){
       todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:p.aberta?"...":p.horaFim,desc:"⚠ AGUARDANDO OPERADOR APONTAR",min:p.aberta?0:(p.minutos||0),pend:true});
