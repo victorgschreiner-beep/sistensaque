@@ -2045,6 +2045,7 @@ function renderLinhaCard(linha){
   h+='</div>';
   if(linhaAuto(linha)){
     h+='<button class="btn" data-l="'+linha+'" onclick="abrirTrocaAuto(this.dataset.l)" style="width:100%;margin-bottom:8px;background:#fff8e6;border:2px solid #d29922;color:#8a5a00;padding:8px;font-size:12px;font-weight:700;cursor:pointer;border-radius:8px">🔄 Troca de OP / Setup</button>';
+    h+='<button class="btn" data-l="'+linha+'" onclick="gerarPrint(this.dataset.l)" style="width:100%;margin-bottom:8px;background:#fff;border:2px solid #25d366;color:#128c4a;padding:8px;font-size:12px;font-weight:700;cursor:pointer;border-radius:8px">📲 Baixar hora a hora (WhatsApp)</button>';
     h+=avisoAuto(linha);
   }
   // Botão concluir OP — aparece quando tem apontamentos e OP não concluída
@@ -2101,7 +2102,7 @@ function renderLinhaCard(linha){
   // Linha automática: paradas que o Libra Cloud detectou e o operador ainda não apontou o motivo
   if(linhaAuto(linha)){
     (AUTO_PAR[LK_DE[linha]]||[]).forEach(function(p){
-      if(p.motivoCod||p.semTurno) return;
+      if(p.semTurno||(p.motivoCod&&!p.aberta)) return;
       if(!(SES&&SES.perfil==="admin")&&p.turno&&p.turno!==SES.turno&&!p.aberta) return;
       hist.push({tipo:"pend",hora:p.horaIni,d:p});
     });
@@ -2121,8 +2122,13 @@ function renderLinhaCard(linha){
         var q=item.d;
         h+='<div class="hist-item" style="background:#fdecea;border-left:5px solid #c0392b;justify-content:space-between;cursor:pointer" data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)">';
         h+='<span class="hist-hora" style="color:#c0392b">'+q.horaIni+' → '+(q.aberta?'agora':q.horaFim)+'</span>';
+        if(q.motivoCod){
+          h+='<span style="font-size:11px;font-weight:700;color:#c0392b;flex:1">⏸ Parada em andamento — '+escA(q.motivoDesc||q.motivoCod)+(q.minutos?' ('+q.minutos+' min)':'')+'</span>';
+          h+='<span style="background:#739630;color:#fff;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:700;flex-shrink:0">Alterar</span>';
+        } else {
         h+='<span style="font-size:11px;font-weight:700;color:#c0392b;flex:1">⚠ '+(q.aberta?'Linha parada agora — ':'')+'Aguardando operador apontar a parada'+(q.minutos?' ('+q.minutos+' min)':'')+'</span>';
         h+='<span style="background:#c0392b;color:#fff;border-radius:5px;padding:2px 8px;font-size:10px;font-weight:700;flex-shrink:0">Apontar</span>';
+        }
         h+='</div>';
       } else if(item.tipo==="apt"){
         var a=item.d;
@@ -3101,7 +3107,7 @@ function desenharParadasAuto(){
     var tit='<b>'+escA(p.horaIni)+' → '+(p.aberta?'agora':escA(p.horaFim))+'</b> · '+(p.minutos||0)+' min '+(p.turno?'· T'+p.turno:'· sem turno')+
       (p.continuacao?' <span class="hint">(continuação do turno anterior)</span>':'')+(p.continua?' <span class="hint">(continua no próximo turno)</span>':'');
     var st='border:1px solid #e5e5e5;border-radius:8px;padding:8px 10px;margin-bottom:6px;';
-    if(p.aberta){h+='<div style="'+st+'background:#fff3cd">⏸ '+tit+' — <b>em andamento</b>, classifique quando a linha voltar.</div>';return;}
+    if(p.aberta&&!p.motivoCod){h+='<div style="'+st+'background:#fff3cd">⏸ '+tit+' — <b>em andamento</b>: já pode informar o motivo (aparece na TV).'+formMotivoAuto(p,motivoAnterior(p))+'</div>';return;}
     if(p.semTurno&&!p.motivoCod){h+='<div style="'+st+'background:#f3f4f6;color:#6b7280">'+tit+' — fora do horário dos turnos, não precisa de motivo.</div>';return;}
     if(p.motivoCod){
       var orig=p.origem==="manual"?'copiado da parada lançada à mão':(p.classifPor||"");
@@ -3110,9 +3116,15 @@ function desenharParadasAuto(){
         (p.origem==="manual"?'':' <button class="btn-cancel" style="padding:2px 8px;font-size:11px" data-k="'+escA(p.key)+'" onclick="editarMotivoAuto(this.dataset.k)">alterar</button>')+'</div></div>';
       return;
     }
-    h+='<div style="'+st+'background:#fff">'+tit+formMotivoAuto(p,null)+'</div>';
+    h+='<div style="'+st+'background:#fff">'+tit+formMotivoAuto(p,motivoAnterior(p))+'</div>';
   });
   G("pa-lista").innerHTML=h;
+}
+// parada que continua do turno anterior: já sugere o motivo que o turno anterior escolheu
+function motivoAnterior(p){
+  if(!p.continuacao||!p.idLibra) return null;
+  var lk=LK_DE[_PA_LINHA], ant=(AUTO_PAR[lk]||[]).filter(function(x){return x.idLibra===p.idLibra&&x.parte===(p.parte-1);})[0];
+  return ant&&ant.motivoCod?ant.motivoCod:null;
 }
 function formMotivoAuto(p,sel){
   var k=escA(p.key);
@@ -3829,13 +3841,26 @@ function gerarPrint(linha){
   var nomeL=linha;
 
   // Ordena apontamentos por hora
-  var apts=e.apts.slice().sort(function(a,b){return a.horaIni>b.horaIni?1:-1;});
+  function ordH(h){var m=parseInt(h.slice(0,2))*60+parseInt(h.slice(3,5));return m>=21*60?m-21*60:m+3*60;}
+  var apts=e.apts.slice().sort(function(a,b){return ordH(a.horaIni||"00:00")-ordH(b.horaIni||"00:00");});
+  function durH(a){if(!a.horaIni||!a.horaFim)return 1;var d=(ordH(a.horaFim)-ordH(a.horaIni));if(d<=0)d+=1440;return d/60;}
+  // paradas do Libra ainda sem motivo (linha automática) entram no print como pendentes
+  var parsPrint=e.paradas.slice();
+  if(typeof linhaAuto==="function"&&linhaAuto(linha)){
+    (AUTO_PAR[LK_DE[linha]]||[]).forEach(function(p){
+      if(p.semTurno||(p.motivoCod&&!p.aberta)) return;
+      if(p.turno&&p.turno!==SES.turno&&!p.aberta) return;
+      parsPrint.push({horaIni:p.horaIni,horaFim:p.aberta?"":p.horaFim,descricao:p.motivoCod?(p.motivoDesc+" (em andamento)"):"⚠ sem motivo apontado"});
+    });
+  }
 
   // Para cada apontamento, verifica se teve parada naquele intervalo
   function paradasNoIntervalo(hi,hf){
-    return e.paradas.filter(function(p){
+    return parsPrint.filter(function(p){
       // Parada que começou dentro do intervalo do apontamento
-      return p.horaIni>=hi && p.horaIni<hf;
+      if(!p.horaIni) return false;
+      var x=ordH(p.horaIni), a=ordH(hi), b=ordH(hf); if(b<=a) b+=1440;
+      return x>=a && x<b;
     });
   }
 
@@ -3892,9 +3917,10 @@ function gerarPrint(linha){
   var mAcum=0, rAcum=0;
 
   apts.forEach(function(apt,i){
-    mAcum+=metaH;
+    var mRow=Math.round((Number(apt.metaH)||metaH)*durH(apt));
+    mAcum+=mRow;
     rAcum+=(Number(apt.real)||0);
-    var ef=metaH?Math.round((Number(apt.real)||0)/metaH*100):0;
+    var ef=mRow?Math.round((Number(apt.real)||0)/mRow*100):0;
     var corEf=ef>=90?"#024f2b":ef>=70?"#d29922":"#c0392b";
 
     // Paradas deste intervalo
@@ -3914,7 +3940,7 @@ function gerarPrint(linha){
     ctx.fillText(apt.horaIni, C.hi+4, y+22);
     ctx.fillText(apt.horaFim, C.hf+4, y+22);
     ctx.fillStyle="#4a664a";
-    ctx.fillText(fN(metaH), C.meta+4, y+22);
+    ctx.fillText(fN(mRow), C.meta+4, y+22);
     ctx.fillStyle=corEf; ctx.font="bold 13px Segoe UI,Arial";
     ctx.fillText(fN(apt.real), C.real+4, y+22);
     ctx.fillStyle="#4a664a"; ctx.font="12px Segoe UI,Arial";

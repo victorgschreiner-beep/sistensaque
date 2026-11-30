@@ -428,8 +428,10 @@ function renderLinha(linha){
     var hrs={};e.apts.forEach(function(a){if(a.horaIni)hrs[a.horaIni.slice(0,2)]=1;});
     var vivo=producaoAoVivo(linha,tAt,e.apts);
     totalTurno+=vivo.kg; nApts=Object.keys(hrs).length+vivo.horas;
-    var abertaAuto=pend.find(function(p){return p.aberta;});
-    if(!paradaAberta&&abertaAuto) paradaAberta={horaIni:abertaAuto.horaIni,descricao:"⚠ Aguardando operador apontar a parada",auto:true};
+    var abertaAuto=(AUTO_PAR[LK[linha]]||[]).find(function(p){return p.aberta&&!p.semTurno;});
+    if(!paradaAberta&&abertaAuto) paradaAberta=abertaAuto.motivoCod
+      ?{horaIni:abertaAuto.horaIni,descricao:abertaAuto.motivoDesc+(abertaAuto.obs?" — "+abertaAuto.obs:"")}
+      :{horaIni:abertaAuto.horaIni,descricao:"⚠ Aguardando operador apontar a parada",auto:true};
   }
   var metaAcum=Math.round(metaH*nApts);
   var pct=metaAcum>0?Math.round(totalTurno/metaAcum*100):0;
@@ -448,6 +450,7 @@ function renderLinha(linha){
     }
   });
   pend.forEach(function(p){minParaTotal+=p.aberta?Math.round((Date.now()-(p.tsIni||Date.now()))/6e4):(p.minutos||0);});
+  if(auto) (AUTO_PAR[LK[linha]]||[]).forEach(function(p){if(p.aberta&&p.motivoCod&&!p.semTurno)minParaTotal+=Math.round((Date.now()-(p.tsIni||Date.now()))/6e4);});
 
   var h="";
   h+='<div class="card-linha">'+nomeL+'</div>';
@@ -560,6 +563,9 @@ function renderRodape(){
         }
         todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:p.horaFim||"...",desc:p.descricao,min:min});
       }
+    });
+    if(linhaAuto(linha)) (AUTO_PAR[LK[linha]]||[]).forEach(function(p){
+      if(p.aberta&&p.motivoCod&&!p.semTurno) todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:"...",desc:p.motivoDesc+" (em andamento)",min:0});
     });
     if(linhaAuto(linha)) pendentesAuto(linha,turnoAtual()).forEach(function(p){
       todasParadas.push({linha:nomeL,horaIni:p.horaIni,horaFim:p.aberta?"...":p.horaFim,desc:"⚠ AGUARDANDO OPERADOR APONTAR",min:p.aberta?0:(p.minutos||0),pend:true});
