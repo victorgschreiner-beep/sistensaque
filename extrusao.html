@@ -3064,7 +3064,9 @@ function paradasPendentesAuto(linha){return (AUTO_PAR[LK_DE[linha]]||[]).filter(
 function avisoFimOp(linha){
   var pv=ROBO_EXT&&ROBO_EXT.linhas&&ROBO_EXT.linhas[LK_DE[linha]]&&ROBO_EXT.linhas[LK_DE[linha]].previsao;
   if(!pv||!roboOnline()) return "";
-  var prox=pv.proxOp?'<div style="font-size:11px;font-weight:600;margin-top:2px">Próxima: '+escA(pv.proxOp)+'</div>':'';
+  var prox=pv.proxOp?'<div style="font-size:11px;font-weight:600;margin-top:2px">Próxima: '+escA(pv.proxOp)+
+    (pv.proxFonte==="moagem"?' <span style="background:#1f6f3f;color:#fff;border-radius:4px;padding:0 5px">⚙ já na moagem</span>':' <span style="opacity:.8">(pela fila do PCP)</span>')+
+    (pv.proxFila?'<div style="margin-top:2px">⚠ A fila do PCP dizia '+escA(pv.proxFila)+' — confira antes da troca</div>':'')+'</div>':'';
   var base='border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;font-weight:700;';
   if(pv.falta<=0) return '<div style="'+base+'background:#c0392b;color:#fff">🎯 OP '+escA(pv.opNum)+' já atingiu o programado ('+fN(pv.feito)+' / '+fN(pv.prog)+' kg) — fazer a troca'+prox+'</div>';
   if(pv.minMaq==null||pv.minMaq>60) return "";
@@ -3150,20 +3152,31 @@ function fimTurnoTs(p){
   d.setHours(6,0,0,0);return d.getTime();
 }
 function hhmmTs(t){var d=new Date(t);return ("0"+d.getHours()).slice(-2)+":"+("0"+d.getMinutes()).slice(-2);}
-function sugerirFimTurno(sel,k,ft){
-  var f=G("pa-fim-"+k), txt=(sel.options[sel.selectedIndex]||{}).text||"";
-  if(f&&!f.value&&/final de turno|fim de turno/i.test(txt)) f.value=hhmmTs(ft);
+var RX_FIM_TURNO=/final de turno|fim de turno/i;
+function ehFimTurno(cod){var m=PARADAS.filter(function(x){return String(x.cod)===String(cod);})[0];return !!(m&&RX_FIM_TURNO.test(m.desc||""));}
+function limitesFim(p){            // [mínimo, máximo] para a hora final informada
+  if(!p||!p.tsIni) return null;
+  var max=p.aberta?fimTurnoTs(p):p.tsFim;
+  return (max&&max>p.tsIni+2*60000)?[p.tsIni+2*60000,max]:null;
+}
+// ao escolher "Parada Final de Turno": mostra o campo da hora final já com o fim do turno (ou o fim lido)
+function mostrarFimTurno(sel,k,sugest){
+  var box=G("pa-fimbox-"+k), f=G("pa-fim-"+k); if(!box||!f) return;
+  var on=ehFimTurno(sel.value); box.style.display=on?"flex":"none";
+  if(on&&!f.value) f.value=sugest;
+  if(on) setTimeout(function(){f.focus();},50);
 }
 function fimAbertaTxt(p){return p.aberta?(p.fimManualHora?"até "+p.fimManualHora:"agora"):p.horaFim;}
 function formMotivoAuto(p,sel){
-  var k=escA(p.key), ft=fimTurnoTs(p);
-  var campoFim=(p.aberta&&ft)?
-    '<label class="hint" style="display:flex;align-items:center;gap:4px;width:100%" title="Ex.: Parada Final de Turno. Se a máquina voltar antes, vale o horário real.">Termina às '+
-    '<input class="fi" style="width:110px;padding:4px 6px" type="time" id="pa-fim-'+k+'" value="'+escA(p.fimManualHora||"")+'">'+
-    '<button type="button" class="btn-cancel" style="padding:2px 8px;font-size:11px" onclick="G(\'pa-fim-'+k+'\').value=\''+hhmmTs(ft)+'\'">fim do turno ('+hhmmTs(ft)+')</button>'+
-    ' <span>em branco = segue até a máquina voltar</span></label>':'';
+  var k=escA(p.key), lim=limitesFim(p);
+  var sugest=lim?hhmmTs(lim[1]):"", vis=lim&&(p.fimManualHora||ehFimTurno(sel));
+  var campoFim=lim?
+    '<div id="pa-fimbox-'+k+'" style="display:'+(vis?'flex':'none')+';align-items:center;gap:6px;width:100%;background:#fff8e1;border:1px solid #f0d58a;border-radius:6px;padding:6px 8px">'+
+    '<b style="font-size:12px">Hora final da parada</b>'+
+    '<input class="fi" style="width:120px;padding:4px 6px;font-size:16px;font-weight:700" type="time" id="pa-fim-'+k+'" value="'+escA(p.fimManualHora||(vis?sugest:""))+'">'+
+    '<span class="hint">entre '+hhmmTs(lim[0])+' e '+sugest+(p.aberta?' (fim do turno)':'')+'</span></div>':'';
   return '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">'+campoFim+
-    '<select class="fi" style="flex:2;min-width:200px" id="pa-mot-'+k+'"'+((p.aberta&&ft)?' onchange="sugerirFimTurno(this,\''+k+'\','+ft+')"':'')+'>'+opcoesMotivoAuto(sel)+'</select>'+
+    '<select class="fi" style="flex:2;min-width:200px" id="pa-mot-'+k+'"'+(lim?' onchange="mostrarFimTurno(this,\''+k+'\',\''+sugest+'\')"':'')+'>'+opcoesMotivoAuto(sel)+'</select>'+
     '<input class="fi" style="flex:2;min-width:140px" id="pa-obs-'+k+'" placeholder="Observação" value="'+escA(p.obs||"")+'">'+
     '<input class="fi" style="width:110px" type="number" min="0" id="pa-rep-'+k+'" placeholder="Reproc. kg" value="'+(p.reprocessoKg||"")+'" title="Reprocesso gerado nesta parada (kg)">'+
     '<button class="btn-ok" style="padding:6px 12px" data-k="'+k+'" onclick="salvarMotivoAuto(this.dataset.k)">Salvar</button></div>';
@@ -3180,13 +3193,14 @@ function salvarMotivoAuto(key){
   var cod=G("pa-mot-"+key).value, m=PARADAS.filter(function(x){return String(x.cod)===String(cod);})[0];
   if(!m){toast("Escolha o motivo","err");return;}
   var rep=parseInt(G("pa-rep-"+key).value)||0;
-  var fimMan=null, fimManH=null, elFim=G("pa-fim-"+key);
-  if(p&&p.aberta&&elFim&&elFim.value){
-    var ft=fimTurnoTs(p), hm=elFim.value.split(":"), d=new Date(p.tsIni);
+  var fimMan=null, fimManH=null, elFim=G("pa-fim-"+key), box=G("pa-fimbox-"+key), lim=limitesFim(p);
+  if(p&&lim&&box&&box.style.display!=="none"){
+    if(!elFim.value){toast("Informe a hora final da parada","err");elFim.focus();return;}
+    var hm=elFim.value.split(":"), d=new Date(p.tsIni);
     d.setHours(+hm[0],+hm[1],0,0); if(d.getTime()<=p.tsIni) d.setDate(d.getDate()+1);
-    if(d.getTime()<Date.now()-60000){toast("O fim não pode ser antes de agora: a máquina ainda está parada","err");return;}
-    if(ft&&d.getTime()>ft){toast("O fim não pode passar do fim do turno ("+hhmmTs(ft)+")","err");return;}
-    fimMan=d.getTime(); fimManH=hhmmTs(fimMan);
+    if(d.getTime()<lim[0]||d.getTime()>lim[1]){toast("A hora final tem que ficar entre "+hhmmTs(lim[0])+" e "+hhmmTs(lim[1]),"err");elFim.focus();return;}
+    if(!p.aberta&&d.getTime()===p.tsFim){fimMan=null;}                 // igual ao lido: nada a cortar
+    else {fimMan=d.getTime(); fimManH=hhmmTs(fimMan);}
   }
   var upd={fimManual:fimMan,fimManualHora:fimManH,fimManualPor:fimMan?SES.login:null,motivoCod:String(m.cod),motivoDesc:m.desc,motivoGrupo:m.grupo,obs:G("pa-obs-"+key).value||"",classifPor:SES.login,
            classifTs:agora(),origem:"tela",auto:null,reprocessoKg:rep||null,
@@ -3208,6 +3222,9 @@ function abrirTrocaAuto(linha,fkSel){
   G("ta-op-atual").innerHTML=atual?'OP atual: <b>'+escA(atual.id)+'</b> '+escA(atual.desc||atual.cod||""):'Nenhuma OP ativa na linha.';
   var ops=getOpsLinha(linha).filter(function(o){return !atual||o.fbKey!==atual.fbKey;});
   G("ta-op").innerHTML='<option value="">— escolha a OP nova —</option>'+ops.map(function(o){return '<option value="'+o.fbKey+'">'+escA(o.id+" — "+(o.desc||o.cod)+(o.lote?" · lote "+o.lote:""))+'</option>';}).join("");
+  // sem escolha prévia: já deixa marcada a OP que a moagem está fazendo para esta linha (o operador confere)
+  var pvT=ROBO_EXT&&ROBO_EXT.linhas&&ROBO_EXT.linhas[lk]&&ROBO_EXT.linhas[lk].previsao;
+  if(!fkSel&&pvT&&pvT.proxFonte==="moagem"&&ops.some(function(o){return o.fbKey===pvT.proxFbKey;})) fkSel=pvT.proxFbKey;
   if(fkSel) G("ta-op").value=fkSel;
   G("ta-hora").value=horaAtual();
   G("ta-concluir").checked=!!atual; G("ta-concluir").disabled=!atual;

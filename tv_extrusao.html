@@ -485,6 +485,12 @@ function renderLinha(linha){
     return pa!==pb?pa-pb:((a.criadoEm||"")>(b.criadoEm||"")?1:-1);
   });
   if(opsLinha.length) proxOp=opsLinha[0];
+  // a moagem manda: se o robô viu que ela já está no lote de outra OP desta linha, essa é a próxima de verdade
+  var pvM=linhaAuto(linha)&&ROBO.linhas&&ROBO.linhas[LK[linha]]&&ROBO.linhas[LK[linha]].previsao, fonteProx=proxOp?"fila":"";
+  if(pvM&&pvM.proxFonte==="moagem"&&pvM.proxFbKey){
+    var om=OPS.filter(function(o){return o.fbKey===pvM.proxFbKey;})[0];
+    if(om&&(!opAtiva||om.fbKey!==opAtiva.fbKey)){proxOp=om;fonteProx="moagem";}
+  }
 
   // OP atual
   if(opAtiva){
@@ -497,11 +503,13 @@ function renderLinha(linha){
   }
 
   if(proxOp){
-    var posTxt=proxOp.filaPosicao!==undefined?'<span class="prox-op-pos">#'+(Number(proxOp.filaPosicao)+1)+' fila ensaque</span>':'';
+    var posTxt=fonteProx==="moagem"?'<span class="prox-op-pos" style="background:#1f6f3f;color:#fff">⚙ já na moagem</span>':
+      (proxOp.filaPosicao!==undefined?'<span class="prox-op-pos">#'+(Number(proxOp.filaPosicao)+1)+' fila ensaque</span>':'');
     h+='<div class="prox-op'+(opAtiva?'':' aguardando')+'">';
     h+='<div class="prox-op-lbl">'+(opAtiva?'↓ PRÓXIMA OP':'▶ PRÓXIMA A INICIAR')+'</div>';
     h+='<div class="prox-op-num">'+proxOp.id+posTxt+'</div>';
     h+='<div class="prox-op-desc">'+(proxOp.desc||proxOp.cod)+'</div>';
+    if(fonteProx==="moagem"&&pvM.proxFila) h+='<div style="font-size:10px;color:#ffb3a8;font-weight:700;margin-top:2px">⚠ Fila do PCP dizia: '+pvM.proxFila+'</div>';
     h+='</div>';
   } else {
     h+='<div class="prox-op">';
@@ -545,7 +553,7 @@ function renderLinha(linha){
     var urg=pv.falta<=0||pv.minMaq<=30;
     h+='<div style="background:'+(urg?'#c0392b':'#5a4500')+';border:1px solid '+(urg?'#ff6b5b':'#d29922')+';border-radius:8px;padding:6px 10px;width:100%;text-align:center;'+(urg?'animation:flicker 1.5s infinite':'')+'">';
     h+='<div style="font-size:12px;color:#fff;font-weight:800">'+(pv.falta<=0?'🎯 PROGRAMADO ATINGIDO — TROCAR OP':'⏰ OP ACABA EM ~'+Math.max(pv.minMaq,0)+' MIN ('+pv.horaMaq+')')+'</div>';
-    if(pv.proxOp) h+='<div style="font-size:10px;color:#ffe9b3;margin-top:2px">Próxima: '+pv.proxOp+'</div>';
+    if(pv.proxOp) h+='<div style="font-size:10px;color:#ffe9b3;margin-top:2px">Próxima: '+pv.proxOp+(pv.proxFonte==="moagem"?' ⚙ já na moagem':' (fila)')+'</div>';
     h+='</div>';
   }
 
