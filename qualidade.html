@@ -1268,7 +1268,12 @@ function encId(s){return s.replace(/[^a-zA-Z0-9]/g,"_");}
 // Uma OP aparece como card enquanto:
 // - é a opAtiva do turno atual na linha (extrusao_op_ativa), OU
 // - status='Concluida' E qualidade ainda não confirmou (qualidade_op_concluida)
+// CORREÇÃO (01/12/2026): cards duplicados. Duas cargas ao mesmo tempo (ex.: abrir a tela + clicar em
+// Atualizar, ou salvar inspeção) zeravam OPS_ATIVAS e as duas respostas empilhavam as mesmas OPs.
+// Agora cada carga monta a sua lista e só a MAIS RECENTE é aplicada; e a mesma OP nunca entra duas vezes.
+var _LA_SEQ=0;
 function carregarLinhasAtivas(){
+  var seq=++_LA_SEQ;
   var grid=G('linhas-grid');
   grid.innerHTML='<div style="grid-column:1/-1;text-align:center;padding:30px;color:#739630">Carregando linhas...</div>';
 
@@ -1288,6 +1293,7 @@ function carregarLinhasAtivas(){
     DB.ref('extrusao_op_concluida').once('value'),
     DB.ref('qualidade_op_concluida').once('value')
   ]).then(function(results){
+    if(seq!==_LA_SEQ) return;   // chegou uma carga mais nova: descarta esta
     var opAtivaResults=results[0], extConcluidaSnap=results[1], qualConcluidasSnap=results[2];
 
     var qualConcluidas={};
@@ -1296,8 +1302,8 @@ function carregarLinhasAtivas(){
     var extConcluidas={}; // fbKey -> registro de conclusão na extrusão (linha, turno, data, operador, ts)
     if(extConcluidaSnap.exists()) extConcluidaSnap.forEach(function(c){ extConcluidas[c.key]=c.val(); });
 
-    OPS_ATIVAS={};
-    LINHAS.forEach(function(l){ OPS_ATIVAS[l]=[]; });
+    var NOVO={};
+    LINHAS.forEach(function(l){ NOVO[l]=[]; });
 
     // Para cada linha, descobre o fbKey real apontado por extrusao_op_ativa (fonte de verdade da extrusão)
     var fbKeysAtivos=[];
@@ -1316,6 +1322,8 @@ function carregarLinhasAtivas(){
     var buscarOps = todosFbKeys.map(function(fbKey){ return DB.ref('ops/'+fbKey).once('value'); });
 
     Promise.all(buscarOps).then(function(opsResults){
+      if(seq!==_LA_SEQ) return;
+      var OPS_ATIVAS=NOVO;      // monta na lista desta carga (a global só é trocada no fim)
       opsResults.forEach(function(s, i){
         if(!s.exists()) return;
         var fbKey=todosFbKeys[i];
@@ -1336,7 +1344,8 @@ function carregarLinhasAtivas(){
           if(!jaTem) OPS_ATIVAS[bucket].push(o);
         } else if(mapaLinhaFbKey[fbKey]){
           o.pendenteExtrusao=true;
-          OPS_ATIVAS[mapaLinhaFbKey[fbKey]].push(o);
+          var lst=OPS_ATIVAS[mapaLinhaFbKey[fbKey]];
+          if(!lst.some(function(x){return x.fbKey===o.fbKey;})) lst.push(o);
         }
       });
 
@@ -1344,6 +1353,7 @@ function carregarLinhasAtivas(){
         OPS_ATIVAS[l].sort(function(a,b){ return (a.pendenteExtrusao?1:0)-(b.pendenteExtrusao?1:0); });
       });
 
+      window.OPS_ATIVAS=NOVO;
       renderLinhasGrid();
     });
   }).catch(function(e){
