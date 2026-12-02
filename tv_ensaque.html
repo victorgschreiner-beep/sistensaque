@@ -75,6 +75,25 @@ body{font-family:"Segoe UI",sans-serif;background:#f0f4f0;color:#1a1a1a;height:1
 .rod-pct-ok{color:#2ea043;font-weight:700}
 .rod-pct-warn{color:#f39c12;font-weight:700}
 .rod-pct-bad{color:#e74c3c;font-weight:700}
+/* ROTAS AO VIVO */
+.rotas{display:flex;flex-direction:column;gap:6px;height:100%;overflow:hidden}
+.rota{display:grid;grid-template-columns:96px 1.1fr 1.9fr;gap:10px;align-items:center;border:1px solid #d4e8d4;border-radius:8px;padding:6px 10px;flex:1;min-height:0}
+.rota.on{border-left:6px solid #2ea043;background:#f4fbf4}
+.rota.off{border-left:6px solid #b8c4b8;background:#fafafa}
+.rota.alerta{border-left:6px solid #d29922;background:#fffaf0}
+.r-linha{font-size:20px;font-weight:900;color:#024f2b;text-align:center;line-height:1}
+.r-linha small{display:block;font-size:9px;font-weight:700;color:#739630;margin-top:3px}
+.r-silo{font-size:22px;font-weight:900;line-height:1.05;color:#1a1a1a}
+.r-silo .r-desde{display:block;font-size:10px;font-weight:600;color:#666;margin-top:3px}
+.r-op{font-size:11px;color:#333;line-height:1.3;overflow:hidden}
+.r-op b{font-size:13px;color:#024f2b}
+.r-op .r-sku{display:inline-block;background:#024f2b;color:#fff;font-weight:700;font-size:10px;padding:1px 6px;border-radius:4px;margin-left:4px}
+.r-warn{color:#b07d00;font-weight:700;font-size:10px}
+.r-st{display:inline-block;font-size:9px;font-weight:800;padding:2px 6px;border-radius:10px;margin-top:5px;white-space:nowrap}
+.st-on{background:#2ea043;color:#fff}.st-par{background:#c0392b;color:#fff}.st-sem{background:#d29922;color:#fff}
+.r-motivo{font-size:10px;color:#c0392b;font-weight:700;margin-top:2px;line-height:1.25}
+.rota.parada{border-left:6px solid #c0392b;background:#fdf3f2}
+.r-robo{font-size:9px;font-weight:600;color:#888;text-transform:none;letter-spacing:0;float:right}
 @keyframes scroll-left{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
 </style>
 </head>
@@ -111,8 +130,8 @@ body{font-family:"Segoe UI",sans-serif;background:#f0f4f0;color:#1a1a1a;height:1
       <div class="graf-wrap"><canvas id="g-linha"></canvas></div>
     </div>
     <div class="graf-card">
-      <div class="graf-titulo">Status das OPs</div>
-      <div class="graf-wrap"><canvas id="g-status"></canvas></div>
+      <div class="graf-titulo">Rotas ao vivo — para onde cada linha está jogando <span class="r-robo" id="r-robo"></span></div>
+      <div class="graf-wrap"><div class="rotas" id="rotas"></div></div>
     </div>
   </div>
 
@@ -285,15 +304,7 @@ function renderTudo(){
     {label:"Realizado",data:linhas.map(function(l){return bomL[l];}),backgroundColor:"rgba(2,79,43,.75)"}
   ]);
 
-  // ── GRÁFICO STATUS ────────────────────────────────────────
-  var stCounts={"Concluida":0,"Em andamento":0,"Liberada":0,"Reprogramada":0};
-  OPS.forEach(function(o){if(stCounts[o.status]!==undefined) stCounts[o.status]++;});
-  var stLabels=Object.keys(stCounts).map(function(k){return k+" ("+stCounts[k]+")";});
-  mkChart("g-status","doughnut",stLabels,[{
-    data:Object.values(stCounts),
-    backgroundColor:["#024f2b","#d29922","#739630","rgba(115,150,48,.4)"],
-    borderWidth:2,borderColor:"#fff"
-  }],{plugins:{legend:{position:"bottom",labels:{font:{size:11},boxWidth:14}}}});
+  renderRotas();
 
   // ── TURNOS — MESMA fonte e MESMOS filtros que o Dashboard do index.html usa
   // (renderDash → dadosPorTurno): soma direto de 'apontamentos' do dia, turno a
@@ -377,6 +388,67 @@ function renderTudo(){
   var tdEl=G("td-scroll");
   if(tdEl){tdEl.innerHTML=tdH+tdH; tdEl.style.animationDuration="25s";}
 }
+
+// ── ROTAS AO VIVO (robô de rotas → rotas_status) ─────────────
+var ROTAS={}, EXT={}, PAR_AB={}, MOAG={};
+// paradas abertas do Libra Cloud (robô da extrusão): a mais recente de cada linha, das últimas 36 h
+function paradasAbertas(v){
+  var por={},lim=Date.now()-36*3600000;
+  Object.keys(v||{}).forEach(function(k){var p=v[k]||{};
+    if(!p.aberta||!p.lk||!(p.tsIni>lim))return;
+    if(!por[p.lk]||p.tsIni>por[p.lk].tsIni)por[p.lk]=p;});
+  return por;
+}
+function minDesde(ms){var m=Math.round((Date.now()-ms)/60000);return m<60?m+" min":Math.floor(m/60)+"h"+pad(m%60);}
+function hm(ms){var d=new Date(ms);return pad(d.getHours())+":"+pad(d.getMinutes());}
+function esc(t){return String(t==null?"":t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function hmDe(iso){if(!iso)return"";var d=new Date(String(iso).length<=19?iso+"-03:00":iso);return isNaN(d)?"":pad(d.getHours())+":"+pad(d.getMinutes());}
+function durDe(iso){if(!iso)return"";var d=new Date(String(iso).length<=19?iso+"-03:00":iso);var m=Math.round((Date.now()-d)/60000);
+  if(isNaN(m)||m<0)return"";return m<60?m+" min":Math.floor(m/60)+"h"+pad(m%60);}
+function renderRotas(){
+  var el=G("rotas");if(!el)return;
+  var nomes={L1:"E-240",L2:"E-200",L4:"Andritz I",L5:"Andritz II"},h="";
+  ["L1","L2","L4","L5"].forEach(function(lk){
+    var r=ROTAS[lk]||{};
+    var semRota=!r.silo||/SEM ROTA/i.test(r.silo), on=!semRota&&Number(r.estado)===2;
+    // produto cadastrado no silo (Libracom) diferente do SKU da OP que a linha está fazendo
+    // (só nos silos de granel SL; silo de ensaque não tem alerta de mistura)
+    var difer=on&&/^SL/i.test(r.silo||"")&&r.produto&&r.cod_op&&r.produto!==r.cod_op;
+    // a linha está produzindo? = o VC pesou nos últimos 10 min (robô da extrusão)
+    var L=(EXT.linhas||{})[lk]||{},uvc=Number(L.ultimoVC)||0,prod=uvc&&Date.now()-uvc<10*60000;
+    var pa=PAR_AB[lk],mg=MOAG[lk]||{},st,motivo="";
+    if(prod) st='<span class="r-st st-on">▶ PRODUZINDO</span>';
+    else{
+      st='<span class="r-st st-par">⏸ PARADA'+(uvc?' há '+minDesde(uvc):'')+'</span>';
+      if(pa) motivo=(pa.motivoDesc?esc(pa.motivoDesc):'parada aberta sem motivo lançado')+(pa.obs?' — '+esc(pa.obs):'')+' (desde '+hm(pa.tsIni)+')';
+      else motivo='sem parada lançada no Libra Cloud'+(uvc?' · último peso no VC '+hm(uvc):'');
+      if(mg.motivo&&/silo cheio|sem batelada/i.test(mg.motivo)) motivo+='<br>moagem: '+esc(mg.motivo);
+    }
+    var cls=!prod?"parada":difer?"alerta":on?"on":"off";
+    h+='<div class="rota '+cls+'">';
+    h+='<div class="r-linha">'+lk+'<small>'+nomes[lk]+'</small>'+st+'</div>';
+    h+='<div class="r-silo">'+(semRota?'<span style="color:#999">SEM ROTA</span>':esc(r.silo))+
+       '<span class="r-desde">'+(semRota?'':on?'jogando desde '+hmDe(r.desde)+' ('+durDe(r.desde)+')':'rota parada desde '+hmDe(r.desde))+'</span></div>';
+    h+='<div class="r-op">'+(r.op?'OP <b>'+esc(r.op)+'</b><span class="r-sku">'+esc(r.cod_op||"")+'</span><br>'+esc(r.desc_op||""):'<span style="color:#999">sem OP na extrusão</span>')+
+       (difer?'<br><span class="r-warn">⚠ silo cadastrado com '+esc(r.nome_produto||r.produto)+'</span>':'')+
+       (motivo?'<div class="r-motivo">'+motivo+'</div>':'')+'</div>';
+    h+='</div>';
+  });
+  el.innerHTML=h;
+  var rb=ROTAS._robo||{},ts=rb.ts?new Date(String(rb.ts).length<=19?rb.ts+"-03:00":rb.ts):null,velho=!ts||Date.now()-ts>5*60000;
+  var te=EXT.atualizadoEm?new Date(EXT.atualizadoEm):null,velhoE=!te||Date.now()-te>10*60000;
+  var av=[];
+  if(velho) av.push('rotas sem atualizar'+(ts?' desde '+hm(ts):'')+' (PC do robô de rotas desligado, sem rede ou supervisório fechado)');
+  if(velhoE) av.push('extrusão sem atualizar'+(te?' desde '+hm(te):'')+' (robô da extrusão parado ou Libra Cloud fora) — status das linhas pode estar errado');
+  G("r-robo").innerHTML=av.length?'<span style="color:#c0392b">⚠ '+av.join(' · ')+'</span>':'rotas '+hm(ts)+' · extrusão '+hm(te);
+}
+if(DB){
+  DB.ref("rotas_status").on("value",function(s){ROTAS=s.val()||{};renderRotas();});
+  DB.ref("extauto_robo").on("value",function(s){EXT=s.val()||{};renderRotas();});
+  DB.ref("extauto_paradas").orderByKey().limitToLast(80).on("value",function(s){PAR_AB=paradasAbertas(s.val());renderRotas();});
+  DB.ref("moagem_robo/linhas").on("value",function(s){MOAG=s.val()||{};renderRotas();});
+}
+setInterval(renderRotas,60000);
 
 function mkChart(id,type,labels,datasets,extraOpts){
   if(CHARTS[id]){CHARTS[id].destroy();}
