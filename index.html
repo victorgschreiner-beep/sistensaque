@@ -1624,7 +1624,7 @@ function silSalvarData(tag){
 var SIL_DEST={info:{},op:null,todos:false,confirmado:false};
 function silTagDe(s){var m=String(s).match(/^(\d+)-([A-Z])$/);return m?'SL-'+m[1]+m[2]:s;}
 function silLkDe(linha){var m=String(linha||'').match(/Linha\s*(\d)/);return m?'L'+m[1]:'';}
-function silFaixa(linha){var lk=silLkDe(linha);return (lk==='L1'||lk==='L2')?[1,7]:((lk==='L4'||lk==='L5')?[8,11]:[1,11]);}
+function silFaixa(linha){return [1,11];}   // confirmado 02/12: todas as linhas alcancam SL-1 a SL-11
 function silAvaliarDestino(op){
   var sku=op.cod||'',lk=silLkDe(op.linha),fx=silFaixa(op.linha),enc=silEnchendo(),prog=op.prog||0,info={},prox={};
   silFifo().forEach(function(f){var c=f.silos.filter(function(s){return s.hab_dosagem!==false&&!enc[s.tag];});if(c.length)prox[f.sku]=c[0].tag;});
@@ -1643,7 +1643,6 @@ function silAvaliarDestino(op){
       else if(x.sku===sku){o.score=60;o.motivo='mesmo SKU · cabe mais '+(livre!=null?silT(livre):'?');}
       if(o.score&&livre!=null&&prog>0&&livre<prog){o.score-=15;o.motivo+=' (não cabe a OP inteira)';}
       if(o.score&&enc[tag]&&enc[tag]!==lk){o.score=0;o.bloq='outra linha está enchendo ('+enc[tag]+')';}
-      if(o.score&&o.cruz){o.score-=10;o.motivo+=' · via cruzamento';}
     }
     info[s]=o;
   });
@@ -1669,7 +1668,7 @@ function silDestinoGrade(){
     sug.forEach(function(o,i){h+='<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:6px"><span>'+(i===0?'🥇 ':'')+'<b>'+silEsc(o.tag)+'</b> — '+silEsc(o.motivo)+'</span><button class="btn bxs" onclick="if(SEL_SILOS.indexOf(\''+o.s+'\')<0)tgSilo(\''+o.s+'\')">usar</button></div>';});
     h+='</div>';}
   else h+='<div class="alw">Nenhum silo livre ou do mesmo SKU ao alcance desta linha.</div>';
-  h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span style="font-size:11px;color:#4a664a">verde = sugerido · vermelho = não deve receber (passe o mouse para ver o motivo)</span><label style="font-size:11px;display:flex;gap:4px;align-items:center;width:auto"><input type="checkbox" style="width:auto" '+(SIL_DEST.todos?'checked':'')+' onchange="SIL_DEST.todos=this.checked;silDestinoGrade()"> mostrar silos fora do alcance da linha</label></div>';
+  h+='<div style="display:flex;justify-content:space-between;align-items:center;margin:4px 0"><span style="font-size:11px;color:#4a664a">verde = sugerido · vermelho = não deve receber (passe o mouse para ver o motivo)</span></div>';
   h+='<div class="sgrid">';
   SILOS.forEach(function(s){var o=I[s]||{alcance:true,x:{}};if(!o.alcance&&!SIL_DEST.todos)return;
     var x=o.x||{},on=SEL_SILOS.indexOf(s)>=0,st=o.bloq?'border-color:#c0392b;background:rgba(192,57,43,.06)':(o.score?'border-color:#024f2b;background:rgba(2,79,43,.08)':'');
