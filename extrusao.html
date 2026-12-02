@@ -2160,7 +2160,10 @@ function renderLinhaCard(linha){
         h+='<span class="hist-hora">'+(p.robo?'🤖 ':'')+p.horaIni+' → '+(p.horaFim||'...')+'</span>';
         h+='<span class="hist-info" style="flex:1">'+p.descricao+(p.obs?' — '+p.obs:'')+'</span>';
         if(p.reprocessoKg) h+='<span style="font-size:10px;font-weight:700;color:#8a5a00;background:#fff3cd;padding:1px 6px;border-radius:4px;margin-right:4px;flex-shrink:0">♻ '+fN(p.reprocessoKg)+'kg'+(p.reprocessoOpNum?' · '+p.reprocessoOpNum:'')+'</span>';
-        if(p.robo){
+        if(p.robo&&isAdminRender){
+        h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" title="Admin: alterar horário/motivo (o robô não mexe mais neste registro)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
+        h+='<button data-fk="'+p.fbKey+'" onclick="excluirParadaOperador(this.dataset.fk)" title="Admin: excluir (o robô não recria)" style="background:#c0392b;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:2px">🗑</button>';
+        } else if(p.robo){
         h+='<button data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)" title="Alterar o motivo" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
         } else {
         h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
@@ -2527,13 +2530,28 @@ function excluirAptOperador(fbKey){
   });
 }
 
+// Exclui uma parada. Se for do robô, deixa a marca em extrusao_paradas_excluidas (com o registro inteiro,
+// para auditoria) — senão o robô recriaria a parada no próximo recálculo.
+function removerParada(fbKey,p){
+  var ops=[];
+  if(p&&p.robo){
+    ops.push(DB.ref("extrusao_paradas_excluidas/"+fbKey).set({excluidaPor:(SES&&SES.login)||"",excluidaEm:new Date().toISOString(),
+      data:p.data||"",linha:p.linha||"",horaIni:p.horaIni||"",horaFim:p.horaFim||"",descricao:p.descricao||"",registro:p}));
+  }
+  return Promise.all(ops).then(function(){
+    if(typeof registrarLog==="function") registrarLog("parada","Excluiu parada "+(p?(p.robo?"do robô ":"")+p.horaIni+"-"+(p.horaFim||"")+" "+(p.descricao||""):fbKey),p?p.linha:"");
+    return DB.ref("extrusao_paradas/"+fbKey).remove();
+  });
+}
+
 function excluirParadaOperador(fbKey){
   if(!confirm("Excluir esta parada?")) return;
   if(!DB){toast("Firebase nao conectado","err");return;}
   DB.ref("extrusao_paradas/"+fbKey).once("value").then(function(s){
     var p=s.exists()?s.val():null;
     var opVinculada=p?p.reprocessoOpFbKey:null;
-    DB.ref("extrusao_paradas/"+fbKey).remove().then(function(){
+    if(p&&p.robo&&!(SES&&SES.perfil==="admin")){toast("Parada do robô: só o admin pode excluir","err");return;}
+    removerParada(fbKey,p).then(function(){
       toast("Parada excluida!","ok");
       if(opVinculada) recalcularReprocessoOp(opVinculada);
       if(p) recalcularTotalTurno(p.data,p.turno,p.linha);
@@ -7129,6 +7147,10 @@ function admSalvar(fbKey){
     // para recalcular os dois lados caso a OP ativa tenha mudado entre um fechamento e outro
     var itemAnterior=ADM_DADOS.paradas.find(function(p){return p.fbKey===fbKey;});
     var opAnteriorFk=itemAnterior?itemAnterior.reprocessoOpFbKey:"";
+    if(itemAnterior&&itemAnterior.robo){       // correção do admin em parada do robô: o robô não mexe mais nela
+      updates.travado=true; updates.editadoPor=SES.login; updates.editadoEm=new Date().toISOString();
+      updates.antesEdicao={horaIni:itemAnterior.horaIni||"",horaFim:itemAnterior.horaFim||"",codMotivo:itemAnterior.codMotivo||"",descricao:itemAnterior.descricao||""};
+    }
     DB.ref("extrusao_paradas/"+fbKey).update(updates).then(function(){
       fM("m-admin-corr");toast("Parada corrigida!","ok");admBuscar();
       if(updates.reprocessoOpFbKey) recalcularReprocessoOp(updates.reprocessoOpFbKey);
@@ -7150,7 +7172,7 @@ function admExcluir(fbKey){
     ADM_DADOS.apts.find(function(a){return a.fbKey===fbKey;}):
     ADM_DADOS.paradas.find(function(p){return p.fbKey===fbKey;});
   if(ADM_ABA==="paradas" && itemExcluido && itemExcluido.reprocessoOpFbKey) opParaRecalc=itemExcluido.reprocessoOpFbKey;
-  DB.ref(ref+fbKey).remove().then(function(){
+  (eraApt?DB.ref(ref+fbKey).remove():removerParada(fbKey,itemExcluido)).then(function(){
     toast("Registro excluído!","ok");admBuscar();
     if(opParaRecalc) recalcularReprocessoOp(opParaRecalc);
     // Apontamento excluído pelo admin: a OP precisa recalcular o realExtrusao (antes ficava desatualizado)
@@ -9103,7 +9125,7 @@ function confExcluirParada(btn){
   var info=parada?(parada.horaIni+" → "+(parada.horaFim||"aberta")+" | "+(parada.descricao||"sem motivo")):"esta parada";
   if(!confirm("Excluir "+info+"? Esta ação não pode ser desfeita.")) return;
   if(!DB){toast("Firebase não conectado","err");return;}
-  DB.ref("extrusao_paradas/"+fbKey).remove().then(function(){
+  removerParada(fbKey,parada).then(function(){
     toast("Parada excluída","ok");
     registrarLog("conf_parada","Excluiu parada "+(parada?parada.horaIni+" "+parada.descricao:"fbKey:"+fbKey),parada?parada.linha:"");
     confGerar();
