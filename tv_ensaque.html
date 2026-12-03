@@ -443,7 +443,8 @@ function renderRotas(){
   G("r-robo").innerHTML=av.length?'<span style="color:#c0392b">⚠ '+av.join(' · ')+'</span>':'rotas '+hm(ts)+' · extrusão '+hm(te);
 }
 if(DB){
-  DB.ref("rotas_status").on("value",function(s){ROTAS=s.val()||{};renderRotas();});
+  var SIL_ALIAS={"SILO 184":"Ensaque 6"};  // Libracom manda o número físico do silo
+  DB.ref("rotas_status").on("value",function(s){ROTAS=s.val()||{};Object.keys(ROTAS).forEach(function(l){var r=ROTAS[l];if(r&&r.silo){var n=SIL_ALIAS[String(r.silo).trim().toUpperCase()];if(n)r.silo=n;}});renderRotas();});
   DB.ref("extauto_robo").on("value",function(s){EXT=s.val()||{};renderRotas();});
   DB.ref("extauto_paradas").orderByKey().limitToLast(80).on("value",function(s){PAR_AB=paradasAbertas(s.val());renderRotas();});
   DB.ref("moagem_robo/linhas").on("value",function(s){MOAG=s.val()||{};renderRotas();});

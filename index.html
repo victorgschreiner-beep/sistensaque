@@ -1426,7 +1426,10 @@ function silosParar(){
 }
 
 // linha -> silo que esta enchendo agora (robo de rotas)
-function silEnchendo(){var r=SIL.rotas||{},m={};['L1','L2','L4','L5'].forEach(function(l){var x=r[l];if(x&&x.silo&&x.silo!=='SEM ROTA')m[x.silo]=l;});return m;}
+// Nomes do Libracom que não batem com o nome do silo (o supervisório manda o número físico)
+var SIL_ALIAS={'SILO 184':'Ensaque 6'};
+function silNomeRota(n){n=String(n||'').trim();return SIL_ALIAS[n.toUpperCase()]||n;}
+function silEnchendo(){var r=SIL.rotas||{},m={};['L1','L2','L4','L5'].forEach(function(l){var x=r[l];if(x&&x.silo&&x.silo!=='SEM ROTA')m[silNomeRota(x.silo)]=l;});return m;}
 function silLista(){return Object.keys(SIL.est).map(function(k){return SIL.est[k];}).filter(function(x){return x&&x.tag;});}
 function silDataMan(x){var d=SIL.datas[(x.tag||'').replace(/[ .]/g,'_')];return x.anterior&&d&&d.data?d.data:null;}
 // anterior ao sistema = mais antigo; entre os anteriores vale a data informada pelo PCP (sem data = desconhecida)
@@ -1878,6 +1881,7 @@ function iniciarApp(){
 
     autoAvancarOPsAtrasadas();
     ld(false);
+    try{renderAlertaDuplicadas();}catch(e){}
 
     // Re-renderiza tela ativa
     var ativas=document.querySelectorAll('.scr.on');
@@ -2901,12 +2905,54 @@ function migrarIdBusca(dryRun){
   }).catch(function(e){ ld(false); toast('Erro: '+e.message,'err'); });
 }
 
+// ============================================================
+// OP DUPLICADA (mesmo número E mesmo lote) — não pode existir duas vezes.
+// Reprogramação gera número novo ("X #2"), então não cai aqui. Mesmo número com lote diferente é permitido.
+// ============================================================
+function normOpLote(v){return String(v||'').trim().toUpperCase();}
+function opDuplicada(id,lote,ignorarFk){
+  var i=normOpLote(id),l=normOpLote(lote);
+  if(!i||!l) return null;
+  for(var k=0;k<OPS.length;k++){var o=OPS[k];
+    if(o.fbKey!==ignorarFk&&normOpLote(o.id)===i&&normOpLote(o.lote)===l) return o;}
+  return null;
+}
+function avisarOpDuplicada(id,lote,existente,acao){
+  var msg='Já existe a OP '+id+' com o lote '+lote+' ('+(existente.linha||'')+', '+(existente.status||'')+
+    (existente.data?', dia '+existente.data.split('-').reverse().join('/'):'')+').\n\nNão é permitido OP com o mesmo número E o mesmo lote.\n'+
+    'Se for a mesma ordem, use "Voltar à fila" / edite a existente. Se for outra ordem, confira o lote.';
+  alert('⚠ OP DUPLICADA — não gravada\n\n'+msg);
+  addLog('BLOQUEIO_OP_DUPLICADA',acao+': '+id+' lote '+lote+' (já existe '+existente.fbKey+')');
+  try{DB.ref('pcp_alertas').push({tipo:'OP_DUPLICADA',acao:acao,op:id,lote:lote,existenteFbKey:existente.fbKey,
+    linha:existente.linha||'',por:SES.login,em:agora(),bloqueada:true});}catch(e){}
+}
+// Faixa de alerta para PCP/admin: duplicadas que já existem no sistema (ex.: criadas antes desta trava ou por outro caminho)
+function renderAlertaDuplicadas(){
+  if(!(SES&&(SES.perfil==='pcp'||SES.perfil==='admin'))) return;
+  var grupos={};
+  OPS.forEach(function(o){if(o.status==='Concluida')return;var k=normOpLote(o.id)+'|'+normOpLote(o.lote);if(!normOpLote(o.lote))return;(grupos[k]=grupos[k]||[]).push(o);});
+  var dups=Object.keys(grupos).filter(function(k){return grupos[k].length>1;});
+  var el=G('alerta-op-dup');
+  if(!el){el=document.createElement('div');el.id='alerta-op-dup';
+    el.style.cssText='position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:9999;max-width:760px;width:calc(100% - 24px);background:#fff4e5;border:2px solid #e67e22;border-radius:10px;padding:10px 14px;font-size:13px;color:#7a4500;box-shadow:0 4px 16px rgba(0,0,0,.18)';
+    document.body.appendChild(el);}
+  if(!dups.length){el.style.display='none';return;}
+  var h='<b>⚠ OP duplicada (mesmo número e mesmo lote) — só uma aparece na fila da extrusão. Exclua ou corrija a duplicada:</b>';
+  dups.forEach(function(k){var g=grupos[k];
+    h+='<div style="margin-top:6px">OP <b>'+g[0].id+'</b> · lote <b>'+g[0].lote+'</b> — '+g.length+' registros: '+
+      g.map(function(o){return '<button onclick="abrirEd(\''+o.fbKey+'\')" style="margin-left:4px;border:1px solid #e67e22;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px">'+
+        (o.linha||'').replace(/ \(.*\)/,'')+' · '+(o.status||'')+(o.data?' · '+o.data.slice(8)+'/'+o.data.slice(5,7):'')+'</button>';}).join('')+'</div>';});
+  el.innerHTML=h;el.style.display='';
+}
+
 function salvarOP(){
   var prod=resolveProdutoDigitado();
   if(!prod){toast('Selecione um produto valido da lista de busca','err');return;}
   var cod=prod.cod;
   var nopidVal=G('nopid')&&G('nopid').value.trim()?G('nopid').value.trim():'';
   var opIdFinal=nopidVal||('OP-'+new Date().getFullYear()+'-'+uid().slice(0,6).toUpperCase());
+  var dupNova=opDuplicada(opIdFinal,G('nopl').value,null);
+  if(dupNova){avisarOpDuplicada(opIdFinal,G('nopl').value,dupNova,'NOVA_OP');return;}
   var op={
     id:opIdFinal,
     idBusca:opIdFinal.toLowerCase(), // campo indexado p/ busca rápida (orderByChild + startAt/endAt) — evita full-scan de ops/
@@ -3000,10 +3046,50 @@ function salvarEdicao(){
   var novoLote=G('edlote').value.trim();
   var novaData=G('eddt').value;
   if(!novoId){ toast('O numero da OP nao pode ser vazio','err'); return; }
-
   // Busca data anterior da OP para saber se mudou
   var op=null;
   for(var i=0;i<OPS.length;i++){if(OPS[i].fbKey===fbKey){op=OPS[i];break;}}
+
+  // Regra: OP que AINDA NÃO começou na moagem pode ser editada por completo.
+  // Se já começou na moagem (ou já tem kg apontado na extrusão/ensaque), número, lote, linha e tipo
+  // ficam travados — o que já foi moído/produzido ficaria com rastreio errado.
+  // Quantidade, data, status e observação continuam sempre editáveis.
+  var tipoNovoChk=G('edtp')?G('edtp').value:(op?(op.tipo||'KG'):'KG');
+  var mexeu=[];
+  if(op){
+    if(normOpLote(novoId)!==normOpLote(op.id)) mexeu.push('número');
+    if(normOpLote(novoLote)!==normOpLote(op.lote)) mexeu.push('lote');
+    if((G('edln').value||'')!==(op.linha||'')) mexeu.push('linha');
+    if(tipoNovoChk&&tipoNovoChk!==(op.tipo||'KG')) mexeu.push('tipo');
+  }
+  if(!op||!mexeu.length){ _salvarEdicaoCont(); return; }
+  var kgProd=(Number(op.real)||0)+(Number(op.realExtrusao)||0)+(Number(op.t1)||0)+(Number(op.t2)||0)+(Number(op.t3)||0);
+  Promise.all([
+    DB.ref('moagem_op_totais/'+fbKey).once('value'),
+    DB.ref('moagem_op_ativa').once('value')
+  ]).then(function(r){
+    var tot=r[0].val()||{}, ativa=r[1].val()||{}, linhaMoendo='';
+    Object.keys(ativa).forEach(function(lk){ if(ativa[lk]&&ativa[lk].opFbKey===fbKey) linhaMoendo=lk; });
+    var kgMoido=Number(tot.kg)||0;
+    var motivo=[];
+    if(kgMoido>0) motivo.push(fN(Math.round(kgMoido))+' kg já moídos');
+    else if(linhaMoendo) motivo.push('está ativa na moagem agora ('+linhaMoendo.toUpperCase()+')');
+    if(kgProd>0) motivo.push(fN(Math.round(kgProd))+' kg já apontados');
+    if(!motivo.length){ _salvarEdicaoCont(); return; }
+    alert('⚠ Esta OP já começou na moagem ('+motivo.join(', ')+').\n\n'+
+      'Não é permitido alterar '+mexeu.join(', ')+' — o que já foi moído ficaria com rastreio errado.\n\n'+
+      'Quantidade, data, status e observação podem ser alterados normalmente.');
+    addLog('BLOQUEIO_EDITAR_OP_INICIADA',(op.id||fbKey)+' | tentou alterar '+mexeu.join(', ')+' | '+motivo.join(', '));
+  }).catch(function(e){
+    // Sem conseguir confirmar a moagem: na dúvida, não deixa trocar a identificação
+    alert('⚠ Não foi possível confirmar se esta OP já começou na moagem (sem conexão).\n\n'+
+      'Por segurança, '+mexeu.join(', ')+' não foram alterados. Tente de novo em instantes.');
+  });
+  return;
+
+  function _salvarEdicaoCont(){
+  var dupEd=opDuplicada(novoId,novoLote,fbKey);
+  if(dupEd){avisarOpDuplicada(novoId,novoLote,dupEd,'EDITAR_OP');return;}
   var dataAnt=op?op.data:'';
   var dataMudou=dataAnt&&novaData&&novaData!==dataAnt;
 
@@ -3059,6 +3145,7 @@ function salvarEdicao(){
     if(tipoMudou&&tipoNovo==='KG'&&!(op&&op.silos)) setTimeout(function(){abrirSilos(fbKey);},400);
     addLog('EDITAR_OP', fbKey+' | No: '+novoId+' | Data: '+dataAnt+'->'+novaData);
   }).catch(function(e){ld(false);toast('Erro: '+e.message,'err');});
+  }
 }
 
 // Atualiza data de todos os apontamentos e perdas_diarias de uma OP

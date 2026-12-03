@@ -1949,7 +1949,7 @@ function opConcluidaNaExt(opFbKey, linha){
 
 function getOpsLinha(linha){
   var dt=DT_FILA||hoje();
-  return OPS.filter(function(o){
+  var lista=OPS.filter(function(o){
     if(o.linha!==linha) return false;
     // Exclui OPs com status Concluida (campo autoritativo)
     if(o.status==="Concluida") return false;
@@ -1966,6 +1966,24 @@ function getOpsLinha(linha){
     // não precisa mais desse bypass.
     return o.data===dt;
   }).sort(function(a,b){return (a.criadoEm||'')>(b.criadoEm||'')?1:-1;});
+  return tirarDuplicadas(lista,linha);
+}
+// OP com mesmo número E mesmo lote não entra duas vezes na fila: fica uma só (a que está em extrusão,
+// ou a que já tem produção, ou a mais antiga) e o card mostra o aviso para o PCP corrigir.
+var DUP_FILA={};
+function tirarDuplicadas(lista,linha){
+  var ativa=(EST[linha]||{}).opAtiva,grupos={},ordem=[];
+  lista.forEach(function(o){var k=String(o.id||"").trim().toUpperCase()+"|"+String(o.lote||"").trim().toUpperCase();
+    if(!String(o.lote||"").trim()){ordem.push([o]);return;}
+    if(!grupos[k]){grupos[k]=[];ordem.push(grupos[k]);}grupos[k].push(o);});
+  var dups=[],out=[];
+  ordem.forEach(function(g){
+    if(g.length===1){out.push(g[0]);return;}
+    var fica=g.find(function(o){return o.fbKey===ativa;})||g.find(function(o){return Number(o.realExtrusao)>0;})||g[0];
+    out.push(fica);dups.push({id:fica.id,lote:fica.lote,n:g.length});
+  });
+  DUP_FILA[linha]=dups;
+  return out;
 }
 
 // Eficiência de UM apontamento, com a meta da ordem dele e proporcional ao tempo lançado.
@@ -2009,6 +2027,10 @@ function renderLinhaCard(linha){
   h+='<span class="linha-st '+statusCls+'">'+statusTxt+'</span>';
   h+='</div>';
   h+='<div class="linha-body">';
+  (DUP_FILA[linha]||[]).forEach(function(d){
+    h+='<div style="background:#fff4e5;border:1px solid #e67e22;color:#7a4500;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:11px;font-weight:700">⚠ OP '+d.id+' · lote '+d.lote+
+       ' está cadastrada '+d.n+' vezes no PCP. Aparece uma só na fila — avise o PCP para excluir a duplicada.</div>';
+  });
 
   if(opAtiva){
     var progExt=progAtivaKg?Math.min(Math.round(totalOpExt/(progAtivaKg||1)*100),100):0;
@@ -2019,6 +2041,7 @@ function renderLinhaCard(linha){
     h+='<div class="op-desc">'+(opAtiva.desc||opAtiva.cod)+'</div>';
     h+='<div class="op-meta">'+(opAtiva.lote?'Lote: '+opAtiva.lote+' · ':'')+'Meta: '+fN(metaH)+' kg/h · Prog: '+fN(progAtivaKg)+' kg</div>';
     h+='</div>';
+    h+=silosLinhaHtml(linha,opAtiva);
     h+='<button data-cod="'+opAtiva.cod+'" data-desc="'+(opAtiva.desc||opAtiva.cod)+'" data-linha="'+linha+'" onclick="consultarFichaTecnica(this.dataset.cod,this.dataset.desc,this.dataset.linha)" style="width:100%;margin-bottom:10px;background:#fff;border:2px solid #739630;color:#739630;padding:7px;font-size:11px;font-weight:700;cursor:pointer;border-radius:8px">📄 Consultar Ficha Técnica</button>';
     h+='<div class="prog-wrap">';
     h+='<div class="prog-label"><span>Extrusão na OP</span><span>'+fN(totalOpExt)+' / '+fN(progAtivaKg)+' kg ('+progExt+'%)</span></div>';
@@ -2408,8 +2431,42 @@ function _renderSelOp(linha){
   aM("m-sel-op");
 }
 
+// Confere a OP escolhida com o que a moagem colocou nos silos da linha. Não bloqueia: só avisa o operador.
+var _SILO_CONF_OK=null;
+function opDosSilos(linha){
+  var lk=LK_DE[linha],e=(SILOS_EXT||{})[lk];
+  if(!e||!e.silos) return null;
+  var ts=SILOS_ROBO&&SILOS_ROBO.ts?new Date(typeof SILOS_ROBO.ts==="number"?SILOS_ROBO.ts:(String(SILOS_ROBO.ts).length<=19?SILOS_ROBO.ts+"-03:00":SILOS_ROBO.ts)):null;
+  if(!ts||isNaN(ts)||Date.now()-ts>5*60000) return null;   // robô dos silos parado: não dá para afirmar nada
+  var todas=[],puxando=null;
+  Object.keys(e.silos).sort().forEach(function(n){
+    var s=e.silos[n]||{},fila=(s.fila&&s.fila.length)?s.fila:(s.op?[s.op]:[]);
+    fila.forEach(function(f){ if(f&&f.opNum) todas.push({silo:n,opNum:f.opNum,lote:f.lote||""}); });
+    if(e.alimentando===n&&fila[0]&&fila[0].opNum) puxando={silo:n,opNum:fila[0].opNum,lote:fila[0].lote||""};
+  });
+  return {todas:todas,puxando:puxando};
+}
 function selecionarOpAtiva(linha,fbKey){
   if(!EST[linha]) return;
+  if(_SILO_CONF_OK!==fbKey){
+    var info=opDosSilos(linha),opSel=OPS.find(function(o){return o.fbKey===fbKey;});
+    if(info&&info.todas.length&&opSel&&opSel.id){
+      var bate=info.todas.some(function(t){return t.opNum===opSel.id;});
+      if(!bate){
+        var ref=info.puxando||info.todas[0];
+        var outras=info.todas.filter(function(t){return t.silo!==ref.silo;}).map(function(t){return t.silo+': OP '+t.opNum;});
+        var msg='⚠ ATENÇÃO — esta não é a OP que está no silo!\n\n'+
+          'Você selecionou: OP '+opSel.id+(opSel.lote?' (lote '+opSel.lote+')':'')+'\n'+
+          'A moagem colocou no '+ref.silo+(info.puxando?' (silo que a extrusora está puxando)':'')+': OP '+ref.opNum+(ref.lote?' (lote '+ref.lote+')':'')+'\n'+
+          (outras.length?'Outro silo: '+outras.join(' · ')+'\n':'')+
+          '\nConfira com o PCP / moagem.\n\nOK = selecionar mesmo assim · Cancelar = voltar';
+        var segue=confirm(msg);
+        try{ registrarLog('ALERTA_OP_DIFERENTE_SILO',linha+' | selecionou '+opSel.id+' | silo '+ref.silo+' com '+ref.opNum+' | '+(segue?'seguiu mesmo assim':'cancelou')); }catch(e){}
+        if(!segue) return;
+      }
+    }
+  }
+  _SILO_CONF_OK=fbKey; setTimeout(function(){_SILO_CONF_OK=null;},60000);   // não repete o aviso na tela de troca automática
   if(linhaAuto(linha)&&!_TROCA_BYPASS){ abrirTrocaAuto(linha,fbKey); return; }
   var opAtualFk=EST[linha].opAtiva;
   // Bloqueia se já existe outra OP ativa na linha (não concluída na extrusão)
@@ -3074,6 +3131,36 @@ function salvarParada(){
 // Ligado/desligado no config do robô ("oficial" + "linhas_oficiais") — a tela só segue o que o robô publica
 // em extauto_robo. Se o robô parar (> ROBO_TOL_MIN sem ciclo), a linha volta a aceitar apontamento manual.
 // ══════════════════════════════════════════════════════════════════════
+var SILOS_EXT={}, SILOS_ROBO={};
+// Bloco "Silos da extrusora" no card da linha. Mostra só informação; quem troca a OP continua sendo o operador.
+function silosLinhaHtml(linha,opAtiva){
+  var lk=LK_DE[linha],e=(SILOS_EXT||{})[lk];
+  if(!lk||!e||!e.silos) return "";
+  var ts=SILOS_ROBO&&SILOS_ROBO.ts?new Date(typeof SILOS_ROBO.ts==="number"?SILOS_ROBO.ts:(String(SILOS_ROBO.ts).length<=19?SILOS_ROBO.ts+"-03:00":SILOS_ROBO.ts)):null;
+  var velho=!ts||isNaN(ts)||Date.now()-ts>5*60000;
+  var nomes=Object.keys(e.silos).sort(),h='<div style="border:1px solid #d4e8d4;border-radius:8px;padding:6px 8px;margin-bottom:10px;background:#fbfdfb">';
+  h+='<div style="font-size:10px;font-weight:800;color:#024f2b;margin-bottom:4px">🏭 SILOS DA EXTRUSORA'+(velho?' <span style="color:#c0392b;font-weight:700">— ⚠ robô dos silos sem atualizar, não confie</span>':'')+'</div>';
+  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
+  var alerta="";
+  nomes.forEach(function(n){
+    var s=e.silos[n]||{},sel=e.alimentando===n,fila=(s.fila&&s.fila.length)?s.fila:(s.op?[s.op]:[]);
+    var ini=fila[0],prox=fila[1];
+    h+='<div style="border:'+(sel?'2px solid #2ea043;background:#eef8ee':'1px solid #e2ebe2;background:#fff')+';border-radius:6px;padding:5px 7px;font-size:10px;line-height:1.35">';
+    h+='<div style="font-weight:800;font-size:12px;color:#1a1a1a">'+n+(sel?' <span style="background:#2ea043;color:#fff;border-radius:8px;padding:0 6px;font-size:9px">▶ PUXANDO</span>':'')+'</div>';
+    h+='<div style="color:#55636e">'+(s.produto||"")+(s.nivelAlto?' · <b style="color:#b07d00">cheio</b>':'')+(s.nivelBaixo===false&&s.nivelAlto===false?'':'')+'</div>';
+    if(ini){
+      h+='<div>OP <b>'+ini.opNum+'</b>'+(ini.lote?' · lote '+ini.lote:'')+'</div>';
+      if(prox) h+='<div style="color:#b07d00">depois vem <b>'+prox.opNum+'</b></div>';
+    } else h+='<div style="color:#8a96a3">sem OP registrada</div>';
+    if(s.enchendo||s.fluxoMoagem) h+='<div style="color:#b07d00">⚙ moagem jogando aqui</div>';
+    h+='</div>';
+    if(sel&&ini&&opAtiva&&opAtiva.id&&ini.opNum&&ini.opNum!==opAtiva.id)
+      alerta='⚠ A extrusora está puxando do '+n+' a OP '+ini.opNum+(ini.lote?' (lote '+ini.lote+')':'')+', mas a OP selecionada é '+opAtiva.id+'. Confira com o PCP antes de trocar.';
+  });
+  h+='</div>';
+  if(alerta&&!velho) h+='<div style="margin-top:5px;background:#fff4e5;border:1px solid #f0c36d;color:#8a5a00;border-radius:6px;padding:4px 7px;font-size:10px;font-weight:700">'+alerta+'</div>';
+  return h+'</div>';
+}
 var LK_DE={"Linha 1 (E-240)":"L1","Linha 2 (E-200)":"L2","Linha 4 (Andritz I)":"L4","Linha 5 (Andritz II)":"L5"};
 var ROBO_EXT=null, AUTO_PAR={}, _AUTO_REF=null, _TROCA_BYPASS=false, _EDIT_APT_ROBO=false, ROBO_TOL_MIN=20, _TA=null;
 function linhaAuto(linha){return !!(ROBO_EXT&&ROBO_EXT.oficial&&(ROBO_EXT.linhasOficiais||[]).indexOf(LK_DE[linha])>=0);}
@@ -3109,6 +3196,9 @@ function autoIniciar(){
   if(!DB) return;
   if(!autoIniciar._robo){ autoIniciar._robo=true;
     DB.ref("extauto_robo").on("value",function(s){ROBO_EXT=s.val();renderLinhas();});
+    // silos da extrusora (robô de silos): OP que está dentro de cada silo e qual a máquina está puxando
+    DB.ref("silos_ext/estado").on("value",function(s){SILOS_EXT=s.val()||{};renderLinhas();});
+    DB.ref("silos_ext/robo").on("value",function(s){var a=!!(SILOS_ROBO&&SILOS_ROBO.ts);SILOS_ROBO=s.val()||{};if(!a)renderLinhas();});
     setInterval(function(){renderLinhas();},60000);   // status do robô muda com o tempo
   }
   if(_AUTO_REF) _AUTO_REF.off();
