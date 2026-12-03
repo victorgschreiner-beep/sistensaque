@@ -1947,10 +1947,23 @@ function opConcluidaNaExt(opFbKey, linha){
   return false;
 }
 
+// Farelada é retirada na moagem e ensacada direto no ensaque: não passa pela extrusora
+function opFarelada(o){
+  var t=((o&&o.desc)||"")+" "+((o&&o.cod)||"");
+  return /FARELAD/i.test(t)||/^RGF\d{4}FA(SC|BG|KG)$/i.test((o&&o.cod)||"");
+}
+var LIB_SEQ={};
+function normLote(l){return String(l||"").replace(/\D/g,"");}
+function libSeqPos(linha){
+  var sq=LIB_SEQ[LK_DE[linha]],m={};
+  ((sq&&sq.lista)||[]).forEach(function(x,i){var k=normLote(x.lote);if(k&&m[k]==null)m[k]=i;});
+  return m;
+}
 function getOpsLinha(linha){
   var dt=DT_FILA||hoje();
   var lista=OPS.filter(function(o){
     if(o.linha!==linha) return false;
+    if(opFarelada(o)) return false;
     // Exclui OPs com status Concluida (campo autoritativo)
     if(o.status==="Concluida") return false;
     // Exclui OPs concluídas na extrusão desta linha (controle interno da extrusão)
@@ -1966,6 +1979,14 @@ function getOpsLinha(linha){
     // não precisa mais desse bypass.
     return o.data===dt;
   }).sort(function(a,b){return (a.criadoEm||'')>(b.criadoEm||'')?1:-1;});
+  // Ordem da fila = Sequenciamento de OP do Libracom (pelo lote). A OP que está na extrusão fica no topo;
+  // OPs que não estão no sequenciamento vão para o fim, na ordem de criação.
+  var pos=libSeqPos(linha),ativa=EST[linha]&&EST[linha].opAtiva;
+  lista.sort(function(a,b){
+    var ka=a.fbKey===ativa?-1:(pos[normLote(a.lote)]!=null?pos[normLote(a.lote)]:9999);
+    var kb=b.fbKey===ativa?-1:(pos[normLote(b.lote)]!=null?pos[normLote(b.lote)]:9999);
+    return ka-kb;   // sort estável: empate mantém a ordem de criação
+  });
   return tirarDuplicadas(lista,linha);
 }
 // OP com mesmo número E mesmo lote não entra duas vezes na fila: fica uma só (a que está em extrusão,
@@ -2108,7 +2129,9 @@ function renderLinhaCard(linha){
       var estiloRep=isRep?";border-left:3px solid #d29922;background:#fffbf0":"";
       h+='<div class="fila-op'+(isAtiva?" ativa":"")+(o.status==="Concluida"?" concluida":"")+(isRep?" rep":"")+'" style="'+estiloRep+'" data-fk="'+o.fbKey+'" data-l="'+linha+'" onclick="selecionarOpAtiva(this.dataset.l,this.dataset.fk)">';
       var concluidaExt=OP_CONCLUIDAS_EXT&&OP_CONCLUIDAS_EXT[o.fbKey];
-      h+='<div><div class="fila-op-num">'+(isRep?'⚠️ ':'')+o.id+'</div>'+(o.lote?'<div style="font-size:9px;color:#4a664a;font-weight:600;margin-top:1px">Lote '+o.lote+'</div>':'')+'</div>';
+      var pLib=libSeqPos(linha)[normLote(o.lote)];
+      h+='<div><div class="fila-op-num">'+(isRep?'⚠️ ':'')+o.id+'</div>'+(o.lote?'<div style="font-size:9px;color:#4a664a;font-weight:600;margin-top:1px">Lote '+o.lote+'</div>':'')+
+        (pLib!=null?'<div style="font-size:9px;font-weight:700;color:#1d3f75;margin-top:1px">#'+(pLib+1)+' no Libracom</div>':(isAtiva?'':'<div style="font-size:9px;color:#8a96a3;margin-top:1px">fora do sequenciamento</div>'))+'</div>';
       h+='<div class="fila-op-desc">'+(o.desc||o.cod)+'</div>';
       if(concluidaExt){
         h+='<span style="background:#1a3a2a;color:#4caf50;border:1px solid #2d5a3d;border-radius:4px;font-size:9px;font-weight:700;padding:2px 5px;white-space:nowrap">✅ Ext. concluída</span>';
@@ -3227,6 +3250,7 @@ function autoIniciar(){
     DB.ref("extauto_robo").on("value",function(s){ROBO_EXT=s.val();renderLinhas();});
     // silos da extrusora (robô de silos): OP que está dentro de cada silo e qual a máquina está puxando
     DB.ref("silos_ext/estado").on("value",function(s){SILOS_EXT=s.val()||{};renderLinhas();});
+    DB.ref("libracom_seq").on("value",function(s){LIB_SEQ=s.val()||{};renderLinhas();});
     DB.ref("silos_ext/robo").on("value",function(s){var a=!!(SILOS_ROBO&&SILOS_ROBO.ts);SILOS_ROBO=s.val()||{};if(!a)renderLinhas();});
     setInterval(function(){renderLinhas();},60000);   // status do robô muda com o tempo
   }
