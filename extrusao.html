@@ -3133,6 +3133,31 @@ function salvarParada(){
 // ══════════════════════════════════════════════════════════════════════
 var SILOS_EXT={}, SILOS_ROBO={};
 // Bloco "Silos da extrusora" no card da linha. Mostra só informação; quem troca a OP continua sendo o operador.
+// kg moído por OP (robô da moagem → moagem_op_totais/{fbKey}); assina só as OPs que aparecem na tela
+var MOAG_TOT={};
+function moagTot(fk){
+  if(!fk||!DB) return null;
+  if(!(fk in MOAG_TOT)){ MOAG_TOT[fk]=null; DB.ref("moagem_op_totais/"+fk).on("value",function(s){MOAG_TOT[fk]=s.val()||{};renderLinhas();}); }
+  return MOAG_TOT[fk];
+}
+// Mesma RSA empilhada no silo (ex.: 3mm em cima de 2mm): não tem mistura, o risco é de quantidade.
+// Mostra para cada OP da pilha: moído × já extrudado × saldo, para o operador não deixar faltar.
+function pilhaMesmaRsaHtml(p,opAtiva){
+  var h='<div style="margin-top:5px;background:#eef4ff;border:1px solid #9cb8e8;color:#1d3f75;border-radius:6px;padding:5px 7px;font-size:10px;line-height:1.4">';
+  h+='<div style="font-weight:800">ℹ Mesma RSA'+(p.rsa?' ('+escA(p.rsa)+')':'')+' empilhada no '+escA(p.silo)+' — não há mistura. Atenção à QUANTIDADE de cada OP:</div>';
+  p.fila.forEach(function(f,i){
+    if(!f||!f.opNum) return;
+    var op=OPS.find(function(o){return o.fbKey===f.opFbKey||o.id===f.opNum;})||{};
+    var t=moagTot(f.opFbKey||op.fbKey),moido=t&&t.kg!=null?Number(t.kg):null,feito=op.fbKey?(Number(op.realExtrusao)||0):null;
+    var saldo=moido!=null&&feito!=null?moido-feito:null,ehSel=opAtiva&&f.opNum===opAtiva.id;
+    var cor=saldo==null?'#55636e':(saldo<=0?'#c0392b':(saldo<3000?'#b07d00':'#1d6f3f'));
+    h+='<div style="margin-top:3px;'+(ehSel?'font-weight:700':'')+'">'+(i===0?'▶ caindo agora: ':'depois: ')+'OP <b>'+escA(f.opNum)+'</b>'+(op.desc?' · '+escA(op.desc):'')+(ehSel?' <span style="background:#1d3f75;color:#fff;border-radius:6px;padding:0 5px">selecionada</span>':'')+
+      '<br>moído '+(moido!=null?fN(Math.round(moido))+' kg':'—')+' · extrudado '+(feito!=null?fN(Math.round(feito))+' kg':'—')+' · <b style="color:'+cor+'">saldo '+(saldo!=null?fN(Math.round(saldo))+' kg':'—')+'</b>'+
+      (saldo!=null&&saldo<=0?' <b style="color:#c0392b">⚠ já passou do que foi moído</b>':'')+'</div>';
+  });
+  h+='<div style="margin-top:3px;color:#55636e">Saldo = moído − extrudado (sem descontar perda/rendimento ~3–4%). Se a OP selecionada passar do moído, está consumindo a ração da outra OP.</div>';
+  return h+'</div>';
+}
 function silosLinhaHtml(linha,opAtiva){
   var lk=LK_DE[linha],e=(SILOS_EXT||{})[lk];
   if(!lk||!e||!e.silos) return "";
@@ -3141,7 +3166,7 @@ function silosLinhaHtml(linha,opAtiva){
   var nomes=Object.keys(e.silos).sort(),h='<div style="border:1px solid #d4e8d4;border-radius:8px;padding:6px 8px;margin-bottom:10px;background:#fbfdfb">';
   h+='<div style="font-size:10px;font-weight:800;color:#024f2b;margin-bottom:4px">🏭 SILOS DA EXTRUSORA'+(velho?' <span style="color:#c0392b;font-weight:700">— ⚠ robô dos silos sem atualizar, não confie</span>':'')+'</div>';
   h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
-  var alerta="";
+  var alerta="",empilhado=null;
   nomes.forEach(function(n){
     var s=e.silos[n]||{},sel=e.alimentando===n,fila=(s.fila&&s.fila.length)?s.fila:(s.op?[s.op]:[]);
     var ini=fila[0],prox=fila[1];
@@ -3154,11 +3179,15 @@ function silosLinhaHtml(linha,opAtiva){
     } else h+='<div style="color:#8a96a3">sem OP registrada</div>';
     if(s.enchendo||s.fluxoMoagem) h+='<div style="color:#b07d00">⚙ moagem jogando aqui</div>';
     h+='</div>';
-    if(sel&&ini&&opAtiva&&opAtiva.id&&ini.opNum&&ini.opNum!==opAtiva.id)
-      alerta='⚠ A extrusora está puxando do '+n+' a OP '+ini.opNum+(ini.lote?' (lote '+ini.lote+')':'')+', mas a OP selecionada é '+opAtiva.id+'. Confira com o PCP antes de trocar.';
+    if(sel&&ini&&opAtiva&&opAtiva.id&&ini.opNum&&ini.opNum!==opAtiva.id){
+      var naPilha=fila.some(function(f){return f&&f.opNum===opAtiva.id;});
+      if(naPilha) empilhado={silo:n,rsa:s.produto||"",fila:fila};   // mesma RSA empilhada no mesmo silo: não é mistura
+      else alerta='⚠ A extrusora está puxando do '+n+' a OP '+ini.opNum+(ini.lote?' (lote '+ini.lote+')':'')+', mas a OP selecionada é '+opAtiva.id+'. Confira com o PCP antes de trocar.';
+    }
   });
   h+='</div>';
   if(alerta&&!velho) h+='<div style="margin-top:5px;background:#fff4e5;border:1px solid #f0c36d;color:#8a5a00;border-radius:6px;padding:4px 7px;font-size:10px;font-weight:700">'+alerta+'</div>';
+  if(empilhado&&!velho) h+=pilhaMesmaRsaHtml(empilhado,opAtiva);
   return h+'</div>';
 }
 var LK_DE={"Linha 1 (E-240)":"L1","Linha 2 (E-200)":"L2","Linha 4 (Andritz I)":"L4","Linha 5 (Andritz II)":"L5"};
