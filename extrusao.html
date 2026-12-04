@@ -3197,7 +3197,8 @@ function silosLinhaHtml(linha,opAtiva){
   var ts=SILOS_ROBO&&SILOS_ROBO.ts?new Date(typeof SILOS_ROBO.ts==="number"?SILOS_ROBO.ts:(String(SILOS_ROBO.ts).length<=19?SILOS_ROBO.ts+"-03:00":SILOS_ROBO.ts)):null;
   var velho=!ts||isNaN(ts)||Date.now()-ts>5*60000;
   var nomes=Object.keys(e.silos).sort(),h='<div style="border:1px solid #d4e8d4;border-radius:8px;padding:6px 8px;margin-bottom:10px;background:#fbfdfb">';
-  h+='<div style="font-size:10px;font-weight:800;color:#024f2b;margin-bottom:4px">🏭 SILOS DA EXTRUSORA'+(velho?' <span style="color:#c0392b;font-weight:700">— ⚠ robô dos silos sem atualizar, não confie</span>':'')+'</div>';
+  var pausa=SILOS_ROBO&&SILOS_ROBO.pausadoAte?new Date(SILOS_ROBO.pausadoAte):null; if(pausa&&(isNaN(pausa)||pausa<Date.now()))pausa=null;
+  h+='<div style="font-size:10px;font-weight:800;color:#024f2b;margin-bottom:4px">🏭 SILOS DA EXTRUSORA'+(pausa?' <span style="color:#55636e;font-weight:700">— ⏸ pausa programada até '+pad(horaBrasilia(pausa))+':'+pad(minutoBrasilia(pausa))+'</span>':velho?' <span style="color:#c0392b;font-weight:700">— ⚠ robô dos silos sem atualizar, não confie</span>':'')+'</div>';
   h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">';
   var alerta="",empilhado=null;
   nomes.forEach(function(n){

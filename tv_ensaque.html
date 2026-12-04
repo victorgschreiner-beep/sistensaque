@@ -439,6 +439,8 @@ function renderRotas(){
   var te=EXT.atualizadoEm?new Date(EXT.atualizadoEm):null,velhoE=!te||Date.now()-te>10*60000;
   var av=[];
   if(velho) av.push('rotas sem atualizar'+(ts?' desde '+hm(ts):'')+' (PC do robô de rotas desligado, sem rede ou supervisório fechado)');
+  var pz=EXT.pausadoAte?new Date(EXT.pausadoAte):null; if(pz&&!(pz>Date.now()))pz=null;
+  if(pz){velhoE=false;av.push('⏸ robôs em pausa programada (fábrica parada) — voltam às '+hm(pz));}
   if(velhoE) av.push('extrusão sem atualizar'+(te?' desde '+hm(te):'')+' (robô da extrusão parado ou Libra Cloud fora) — status das linhas pode estar errado');
   G("r-robo").innerHTML=av.length?'<span style="color:#c0392b">⚠ '+av.join(' · ')+'</span>':'rotas '+hm(ts)+' · extrusão '+hm(te);
 }
