@@ -464,17 +464,18 @@ body{font-family:"Segoe UI",sans-serif;background:#f0f4f0;color:#1a1a1a;min-heig
   <div class="modal" style="max-width:560px">
     <div class="mh">🔄 Troca de OP / Setup — <span id="ta-linha-nome"></span></div>
     <div class="hint" id="ta-op-atual" style="margin-bottom:8px"></div>
-    <div class="fg"><label class="fl">OP nova</label><select class="fi" id="ta-op"></select></div>
+    <button type="button" class="btn-cancel" id="ta-btn-corr" style="display:none;width:100%;margin-bottom:8px;text-align:left;font-size:12px" onclick="modoCorrigirTroca()"></button>
+    <div class="fg"><label class="fl" id="ta-op-lbl">OP nova</label><select class="fi" id="ta-op"></select></div>
     <div class="fg"><label class="fl">Hora em que a 1ª batelada da OP nova passou no VC</label><input class="fi fi-big" type="time" id="ta-hora"></div>
-    <div class="fg"><label class="fl">A máquina parou para o setup?</label>
+    <div class="fg" id="ta-bloco-parou"><label class="fl">A máquina parou para o setup?</label>
       <select class="fi" id="ta-parou"><option value="sim">Sim — escolher a parada abaixo</option><option value="nao">Não — corte com a máquina rodando</option></select></div>
     <div class="fg" id="ta-bloco-parada"><label class="fl">Parada do setup (detectada pelo Libra Cloud)</label><select class="fi" id="ta-parada"></select></div>
     <div class="fg" id="ta-bloco-corte" style="display:none"><label class="fl">Reprocesso descartado no corte (kg)</label><input class="fi" type="number" id="ta-repr" min="0" value="0"></div>
-    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="ta-concluir" checked> Concluir a OP anterior na extrusão (ela terminou)</label>
+    <label id="ta-bloco-concluir" style="display:flex;gap:8px;align-items:center;font-size:13px;margin:6px 0"><input type="checkbox" id="ta-concluir" checked> Concluir a OP anterior na extrusão (ela terminou)</label>
     <div class="hint" id="ta-info"></div>
     <div id="ta-admin" style="display:none;background:#fff8e1;border:1px solid #f0d58a;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px">
       <label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" id="ta-corrigir" style="margin-top:3px">
-      <span><b>Admin: corrigir a troca já registrada</b><br><span id="ta-admin-txt" class="hint"></span></span></label>
+      <span><b>Corrigir a troca já registrada (horário e/ou OP)</b><br><span id="ta-admin-txt" class="hint"></span></span></label>
     </div>
     <div class="hint" id="ta-erro" style="color:#c0392b;font-weight:700"></div>
     <div class="mr">
@@ -3226,8 +3227,8 @@ function avisoFimOp(linha){
   var pv=ROBO_EXT&&ROBO_EXT.linhas&&ROBO_EXT.linhas[LK_DE[linha]]&&ROBO_EXT.linhas[LK_DE[linha]].previsao;
   if(!pv||!roboOnline()) return "";
   var prox=pv.proxOp?'<div style="font-size:11px;font-weight:600;margin-top:2px">Próxima: '+escA(pv.proxOp)+
-    (pv.proxFonte==="moagem"?' <span style="background:#1f6f3f;color:#fff;border-radius:4px;padding:0 5px">⚙ já na moagem</span>':' <span style="opacity:.8">(pela fila do PCP)</span>')+
-    (pv.proxFila?'<div style="margin-top:2px">⚠ A fila do PCP dizia '+escA(pv.proxFila)+' — confira antes da troca</div>':'')+'</div>':'';
+    (pv.proxFonte==="moagem"?' <span style="background:#1f6f3f;color:#fff;border-radius:4px;padding:0 5px">⚙ já na moagem</span>':(pv.proxFonte==="libracom"?' <span style="opacity:.8">(sequenciamento do Libracom)</span>':' <span style="opacity:.8">(fora do sequenciamento do Libracom)</span>'))+
+    (pv.proxFila?'<div style="margin-top:2px">⚠ O sequenciamento do Libracom dizia '+escA(pv.proxFila)+' — confira antes da troca</div>':'')+'</div>':'';
   var base='border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:12px;font-weight:700;';
   if(pv.falta<=0) return '<div style="'+base+'background:#c0392b;color:#fff">🎯 OP '+escA(pv.opNum)+' já atingiu o programado ('+fN(pv.feito)+' / '+fN(pv.prog)+' kg) — fazer a troca'+prox+'</div>';
   if(pv.minMaq==null||pv.minMaq>60) return "";
@@ -3384,6 +3385,8 @@ function abrirTrocaAuto(linha,fkSel){
   var atual=e.opAtiva?(OPS.find(function(o){return o.fbKey===e.opAtiva;})||e.opAtivaCache||{fbKey:e.opAtiva,id:e.opAtiva}):null;
   _TA={linha:linha,lk:lk,atual:atual,ultTs:0,ult:null,ultKey:null,penTs:0};
   G("ta-admin").style.display="none"; G("ta-corrigir").checked=false;
+  _TA.modoCorr=false; G("ta-btn-corr").style.display="none"; G("ta-op-lbl").textContent="OP nova"; G("ta-salvar").textContent="✔ Confirmar troca";
+  ["ta-bloco-parou","ta-bloco-concluir"].forEach(function(id){G(id).style.display="";});
   G("ta-linha-nome").textContent=linha;
   G("ta-op-atual").innerHTML=atual?'OP atual: <b>'+escA(atual.id)+'</b> '+escA(atual.desc||atual.cod||""):'Nenhuma OP ativa na linha.';
   var ops=getOpsLinha(linha).filter(function(o){return !atual||o.fbKey!==atual.fbKey;});
@@ -3408,16 +3411,41 @@ function abrirTrocaAuto(linha,fkSel){
     vs.sort(function(a,b){return a[1].ts-b[1].ts;});
     if(vs.length){var u=vs[vs.length-1];_TA.ultKey=u[0];_TA.ult=u[1];_TA.ultTs=u[1].ts;_TA.ultOp=u[1].opNum;}
     if(vs.length>1) _TA.penTs=vs[vs.length-2][1].ts;
+    if(_TA.ult&&podeCorrigirTroca()){
+      G("ta-btn-corr").textContent="✏️ A última troca ("+hmMs(_TA.ultTs)+" → OP "+(_TA.ult.opNum||"?")+") ficou com horário ou OP errados? Toque aqui para corrigir";
+      G("ta-btn-corr").style.display="";
+    }
     mostrarAdminTroca();
   });
   aM("m-troca-auto");
 }
 // Admin: quando o horário cai antes/na última troca (ex.: OP excluída e recriada, troca lançada errada),
 // pode CORRIGIR aquela troca (OP e/ou horário) em vez de lançar outra.
+function podeCorrigirTroca(){
+  var T=_TA; if(!T||!T.ult||!SES) return false;
+  if(SES.perfil==="admin") return true;
+  return Date.now()-T.ultTs<=12*36e5;          // operador: só a troca das últimas 12 h (mais antiga: admin)
+}
+// Modo correção: em vez de lançar uma troca nova por cima, ajusta a última (horário e/ou OP). O robô refaz as horas.
+function modoCorrigirTroca(){
+  var T=_TA; if(!T||!T.ult) return;
+  T.modoCorr=true;
+  var ops=getOpsLinha(T.linha);
+  if(T.ult.opFbKey&&!ops.some(function(o){return o.fbKey===T.ult.opFbKey;})){var o0=OPS.find(function(o){return o.fbKey===T.ult.opFbKey;});if(o0)ops.unshift(o0);}
+  G("ta-op").innerHTML=ops.map(function(o){return '<option value="'+o.fbKey+'">'+escA(o.id+" — "+(o.desc||o.cod)+(o.lote?" · lote "+o.lote:""))+'</option>';}).join("");
+  if(T.ult.opFbKey) G("ta-op").value=T.ult.opFbKey;
+  G("ta-op-lbl").textContent="OP da troca (deixe a mesma se só o horário estava errado)";
+  G("ta-hora").value=hmMs(T.ultTs);
+  ["ta-bloco-parou","ta-bloco-parada","ta-bloco-corte","ta-bloco-concluir"].forEach(function(id){G(id).style.display="none";});
+  G("ta-btn-corr").style.display="none";
+  G("ta-corrigir").checked=true; G("ta-erro").textContent="";
+  G("ta-salvar").textContent="✔ Corrigir troca";
+  mostrarAdminTroca();
+}
 function mostrarAdminTroca(){
   var T=_TA, box=G("ta-admin"); if(!T||!box) return;
-  var h=G("ta-hora").value, t=h?tsDaHoraTroca(h):0, adm=SES&&SES.perfil==="admin";
-  var mostra=adm&&T.ult&&t&&t<=T.ultTs;
+  var h=G("ta-hora").value, t=h?tsDaHoraTroca(h):0;
+  var mostra=podeCorrigirTroca()&&T.ult&&t&&(t<=T.ultTs||T.modoCorr);
   box.style.display=mostra?"":"none";
   if(mostra){
     G("ta-admin-txt").textContent="A troca das "+hmMs(T.ultTs)+" (OP "+(T.ult.opNum||"?")+") passa a ser: a partir de "+h+" no VC, OP escolhida acima."+
@@ -3425,6 +3453,8 @@ function mostrarAdminTroca(){
   } else G("ta-corrigir").checked=false;
 }
 function corrigirTrocaAuto(T,nova,h,t){
+  if(!podeCorrigirTroca()){G("ta-erro").textContent="Só o administrador corrige troca com mais de 12 h.";return;}
+  if(T.ult&&t===T.ultTs&&nova.fbKey===T.ult.opFbKey){G("ta-erro").textContent="Nada mudou: mesmo horário e mesma OP.";return;}
   if(T.penTs&&t<=T.penTs){G("ta-erro").textContent="Ainda fica antes da troca anterior ("+hmMs(T.penTs)+"). Corrija essa antes.";return;}
   var b="extauto_trocas/"+T.lk+"/"+T.ultKey+"/", velha=T.ult, upd={};
   upd[b+"ts"]=t; upd[b+"hora"]=h; upd[b+"opFbKey"]=nova.fbKey; upd[b+"opNum"]=nova.id; upd[b+"desc"]=nova.desc||""; upd[b+"cod"]=nova.cod||""; upd[b+"lote"]=nova.lote||"";
@@ -3470,15 +3500,17 @@ function salvarTrocaAuto(){
   if(!h){G("ta-erro").textContent="Informe a hora em que a 1ª batelada passou no VC";return;}
   var t=tsDaHoraTroca(h);
   var adm=SES&&SES.perfil==="admin";
+  if(t>Date.now()+5*6e4){G("ta-erro").textContent="Horário no futuro — confira.";return;}
+  if(G("ta-corrigir").checked&&podeCorrigirTroca()&&(T.modoCorr||(T.ultTs&&t<=T.ultTs))){corrigirTrocaAuto(T,nova,h,t);return;}
   if(Date.now()-t>(adm?72:12)*36e5){G("ta-erro").textContent=adm?"Horário de mais de 72 h atrás.":"Horário de mais de 12 h atrás — peça ao administrador para corrigir.";return;}
   if(T.ultTs&&t<=T.ultTs){
-    if(adm&&G("ta-corrigir").checked){corrigirTrocaAuto(T,nova,h,t);return;}
-    G("ta-erro").textContent="Esse horário é antes da última troca registrada ("+hmMs(T.ultTs)+" → "+(T.ultOp||"")+")."+(adm?" Para corrigir aquela troca, marque a opção do admin acima.":" Peça ao administrador para corrigir.");return;}
+    G("ta-erro").textContent="Esse horário é antes da última troca registrada ("+hmMs(T.ultTs)+" → "+(T.ultOp||"")+")."+(podeCorrigirTroca()?" Para corrigir aquela troca, marque a opção \"Corrigir a troca já registrada\" acima.":" Ela tem mais de 12 h — peça ao administrador para corrigir.");return;}
   var parou=G("ta-parou").value==="sim", pk=G("ta-parada").value, rep=parseInt(G("ta-repr").value)||0;
   if(parou&&!pk){G("ta-erro").textContent="Escolha a parada do setup ou marque que a máquina não parou";return;}
   if(Date.now()-t>15*6e4&&G("ta-salvar").dataset.conf!=="1"){G("ta-erro").textContent="Troca retroativa ("+h+"): confira o horário e clique em Confirmar de novo.";G("ta-salvar").dataset.conf="1";return;}
   var atual=T.atual, dt=DT_FILA||hoje(), upd={};
   var trocaKey=DB.ref("extauto_trocas/"+T.lk).push().key;
+  if(Date.now()-t>15*6e4) upd["extauto_cmd/recalcular"]={ts:Date.now(),por:SES.login,motivo:"troca retroativa "+T.linha+" "+h};
   upd["extauto_trocas/"+T.lk+"/"+trocaKey]={ts:t,hora:h,tipo:"vc",opFbKey:nova.fbKey,opNum:nova.id,desc:nova.desc||"",cod:nova.cod||"",lote:nova.lote||"",
     anteriorOpFbKey:atual?atual.fbKey:null,anteriorOpNum:atual?atual.id:null,parou:parou,por:SES.login,criadoEm:agora()};
   if(parou){
