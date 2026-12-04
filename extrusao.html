@@ -2077,6 +2077,7 @@ function renderLinhaCard(linha){
     h+='</div>';
   } else {
     h+='<div class="op-sem-ativa" onclick="abrirSelOp(this.dataset.l)" data-l="'+linha+'">Toque para selecionar OP em extrusão</div>';
+    h+=silosLinhaHtml(linha,null);   // sem OP selecionada: mostra o que a moagem colocou em cada silo (ajuda a escolher a OP certa)
   }
 
   h+='<div class="btn-row">';
