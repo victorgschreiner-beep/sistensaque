@@ -1842,7 +1842,7 @@ function carregarExtrusao(){
       renderLinhaCard(linha);
       atualizarBarraTurno();
     });
-    DB.ref("extrusao_qualidade").orderByChild("data").equalTo(dt).on("value",function(s){
+    qualidadeDoDia(dt).on("value",function(s){
       if(!EST[linha]) EST[linha]={opAtiva:null,opAtivaTs:null,apts:[],paradas:[],qualid:[],totalOp:{}};
       EST[linha].qualid=[];
       if(s.exists()) s.forEach(function(c){
@@ -1959,6 +1959,14 @@ function libSeqPos(linha){
   var sq=LIB_SEQ[LK_DE[linha]],m={};
   ((sq&&sq.lista)||[]).forEach(function(x,i){var k=normLote(x.lote);if(k&&m[k]==null)m[k]=i;});
   return m;
+}
+// extrusao_qualidade não tem índice em "data": consultar por data baixava o nó INTEIRO (~450 KB) a cada tela aberta.
+// As chaves são push() (cronológicas): pega só a janela do dia operacional (−2 dias … +1 dia) e o filtro por data
+// continua sendo feito no callback (q.data!==dt).
+function pushKeyDe(ms){var C="-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz",k="";for(var i=0;i<8;i++){k=C.charAt(ms%64)+k;ms=Math.floor(ms/64);}return k;}
+function qualidadeDoDia(dt){
+  var t=Date.parse(dt+"T12:00:00-03:00");
+  return DB.ref("extrusao_qualidade").orderByKey().startAt(pushKeyDe(t-2*864e5)).endAt(pushKeyDe(t+864e5)+"\uf8ff");
 }
 function getOpsLinha(linha){
   var dt=DT_FILA||hoje();
@@ -6831,14 +6839,14 @@ function admBuscar(){
   Promise.all([
     DB.ref("extrusao_apts").orderByChild("data").equalTo(dt).once("value"),
     DB.ref("extrusao_paradas").orderByChild("data").equalTo(dt).once("value"),
-    DB.ref("extrusao_qualidade").orderByChild("data").equalTo(dt).once("value")
+    qualidadeDoDia(dt).once("value")
   ]).then(function(results){
     ADM_DADOS.apts=[];
     ADM_DADOS.paradas=[];
     ADM_DADOS.qualid=[];
     if(results[0].exists()) results[0].forEach(function(c){var v=c.val();v.fbKey=c.key;ADM_DADOS.apts.push(v);});
     if(results[1].exists()) results[1].forEach(function(c){var v=c.val();v.fbKey=c.key;ADM_DADOS.paradas.push(v);});
-    if(results[2].exists()) results[2].forEach(function(c){var v=c.val();v.fbKey=c.key;ADM_DADOS.qualid.push(v);});
+    if(results[2].exists()) results[2].forEach(function(c){var v=c.val();if(!v||v.data!==dt)return;v.fbKey=c.key;ADM_DADOS.qualid.push(v);});
     if(ln){
       ADM_DADOS.apts=ADM_DADOS.apts.filter(function(a){return a.linha===ln;});
       ADM_DADOS.paradas=ADM_DADOS.paradas.filter(function(p){return p.linha===ln;});
@@ -9344,14 +9352,14 @@ function resumoAdmBuscar(){
     DB.ref("extrusao_apts").orderByChild("data").equalTo(dt).once("value"),
     DB.ref("extrusao_paradas").orderByChild("data").equalTo(dt).once("value"),
     DB.ref("ops").orderByChild("data").equalTo(dt).once("value"),
-    DB.ref("extrusao_qualidade").orderByChild("data").equalTo(dt).once("value"),
+    qualidadeDoDia(dt).once("value"),
     DB.ref("extrusao_turno").orderByChild("data").equalTo(dt).once("value")
   ]).then(function(results){
     var apts=[], paradas=[], ops=[], qualid=[], turnosFechados=[];
     if(results[0].exists()) results[0].forEach(function(c){var v=c.val();v.fbKey=c.key;apts.push(v);});
     if(results[1].exists()) results[1].forEach(function(c){var v=c.val();v.fbKey=c.key;paradas.push(v);});
     if(results[2].exists()) results[2].forEach(function(c){var v=c.val();v.fbKey=c.key;ops.push(v);});
-    if(results[3].exists()) results[3].forEach(function(c){var v=c.val();v.fbKey=c.key;qualid.push(v);});
+    if(results[3].exists()) results[3].forEach(function(c){var v=c.val();if(!v||v.data!==dt)return;v.fbKey=c.key;qualid.push(v);});
     if(results[4].exists()) results[4].forEach(function(c){var v=c.val();v.fbKey=c.key;turnosFechados.push(v);});
 
     // Filtrar por turno e linha
