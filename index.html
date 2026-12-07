@@ -166,7 +166,6 @@ tr:hover td{background:rgba(2,79,43,.03)}
     <button class="nb" id="nb-ops" onclick="go('ops',this)">Ordens de Producao</button>
     <button class="nb" id="nb-progr" onclick="go('programacao',this)">Programação</button>
     <button class="nb" id="nb-fila" onclick="go('fila',this)">Fila por Maquina</button>
-    <button class="nb" id="nb-acomp" onclick="go('acomp',this)">Acompanhamento</button>
     <button class="nb" id="nb-fila-op" onclick="go('fila-op',this)">Ver Fila</button>
     <button class="nb" id="nb-op" onclick="go('operador',this)">Apontamento</button>
     <button class="nb" id="nb-exp" onclick="go('exportar',this)">Exportar</button>
@@ -265,50 +264,6 @@ tr:hover td{background:rgba(2,79,43,.03)}
 </div>
 
 
-<!-- ACOMPANHAMENTO DA EXTRUSAO (previsto x real) -->
-<div class="scr" id="scr-acomp">
-  <style>
-  #scr-acomp .ac-top{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-  #scr-acomp .ac-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
-  #scr-acomp .ac-k{background:#fff;border:1px solid var(--bd);border-radius:var(--r2);padding:10px 12px}
-  #scr-acomp .ac-k b{display:block;font-size:24px;line-height:1.1;color:#024f2b}
-  #scr-acomp .ac-k.bad b{color:#c0392b}#scr-acomp .ac-k.warn b{color:#b8860b}
-  #scr-acomp .ac-k span{font-size:11.5px;color:#4a664a}
-  #scr-acomp .ac-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}
-  #scr-acomp .ac-l{background:#fff;border:1px solid var(--bd);border-radius:var(--r2);padding:12px}
-  #scr-acomp .ac-l h3{margin:0;font-size:15px;color:#024f2b}
-  #scr-acomp .ac-run{border-radius:8px;padding:8px 10px;margin:8px 0;background:#f4f8f2;border:1px solid #d4e5cf}
-  #scr-acomp .ac-run.parada{background:#fdf2f0;border-color:#f0c8c0}
-  #scr-acomp .ac-q{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:6px;align-items:start;padding:6px 0;border-top:1px solid #eef2ee;font-size:12px}
-  #scr-acomp .ac-q .n{color:#888780;font-weight:700}
-  #scr-acomp .ac-q .p{color:#4a664a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  #scr-acomp .ac-q .f{text-align:right;white-space:nowrap;font-weight:600}
-  #scr-acomp .tg{display:inline-block;font-size:10.5px;font-weight:700;border-radius:10px;padding:1px 7px;margin:2px 4px 0 0;white-space:nowrap}
-  #scr-acomp .tg.c{background:#fbe3df;color:#a93226}#scr-acomp .tg.w{background:#fdf0cf;color:#7a5a10}#scr-acomp .tg.o{background:#dff1e4;color:#1a6b3a}#scr-acomp .tg.i{background:#eef2ee;color:#4a664a}
-  #scr-acomp .bar{height:6px;border-radius:3px;background:#e4ece2;overflow:hidden;margin-top:4px}#scr-acomp .bar i{display:block;height:100%;background:#024f2b}
-  #scr-acomp table{width:100%;border-collapse:collapse;font-size:12px}
-  #scr-acomp th{text-align:left;color:#739630;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;padding:6px;border-bottom:1px solid var(--bd)}
-  #scr-acomp td{padding:6px;border-bottom:1px solid #eef2ee;vertical-align:top}
-  @media(max-width:900px){#scr-acomp .ac-grid{grid-template-columns:1fr}#scr-acomp .ac-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  </style>
-  <div class="ac-top">
-    <div><h2 style="font-size:16px;font-weight:700;color:#024f2b;margin:0">Acompanhamento da fila da extrusão</h2>
-      <div style="font-size:12px;color:#739630" id="acomp-st">—</div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <select id="acomp-ln" onchange="renderAcomp()" style="padding:6px 8px;border-radius:8px;border:1px solid var(--bd)"><option value="">Todas as linhas</option></select>
-      <select id="acomp-dias" onchange="renderAcomp()" style="padding:6px 8px;border-radius:8px;border:1px solid var(--bd)"><option value="1">Hoje</option><option value="3">Últimos 3 dias</option><option value="7" selected>Últimos 7 dias</option><option value="14">Últimos 14 dias</option></select>
-      <button class="btn bsm" onclick="acompCarregar(true)">&#8635; Atualizar</button>
-    </div>
-  </div>
-  <div class="ac-kpis" id="acomp-kpis"></div>
-  <div class="ct" style="margin:4px 0 8px">Agora, por máquina — fila projetada pelo ritmo histórico</div>
-  <div class="ac-grid" id="acomp-agora"></div>
-  <div class="card">
-    <div class="ch"><span class="ct">Previsto × real — atrasos e OPs que pularam de turno ou de dia</span></div>
-    <div style="font-size:11.5px;color:#4a664a;margin:-6px 0 10px">Previsto = plano do dia em que a OP foi programada, simulado na ordem da fila com o kg/h histórico do SKU, a disponibilidade da linha e o setup médio. Real = último apontamento de extrusão da OP.</div>
-    <div style="overflow-x:auto"><table><thead><tr><th>Situação</th><th>OP / produto</th><th>Linha</th><th>Programada</th><th>Fim previsto</th><th>Fim real / projeção</th><th>Rodou em</th><th style="text-align:right">Extrusado</th></tr></thead><tbody id="acomp-tb"></tbody></table></div>
-  </div>
-</div>
 
 <!-- FILA OPERADOR -->
 <div class="scr" id="scr-fila-op">
@@ -1413,7 +1368,6 @@ function aplicarSessao(){
   G('nb-exp').style.display=isOP?'none':'';
   G('nb-bal').style.display=''; // todos podem ver balanças
   G('nb-silos').style.display=(isPCP||isSup)?'':'none'; // silos: PCP, admin e supervisor
-  G('nb-acomp').style.display=(isPCP||isSup)?'':'none'; // acompanhamento da extrusão: PCP, admin e supervisor
   G('nb-envase').style.display=isPCP?'':'none';
   G('nb-progr').style.display=isPCP?'':'none';
   G('nb-adm').style.display=(p==='admin')?'':'none';
@@ -1426,7 +1380,6 @@ function doLogout(){
   DB.ref('ops').off();
   DB.ref('extrusao_op_concluida').off();
   DB.ref('envase_pet_ops').off();
-  try{ acompParar(); }catch(e){}
   SES=null; OPS=[]; EXT_CONCLUIDA={}; ENVASE_OPS=[];
   AUTO_AVANCO_FEITO=false;
   AUTO_AVANCO_ENVASE_FEITO=false;
@@ -1765,7 +1718,6 @@ function go(s,btn){
     if(s==='dashboard') renderDash();
     else if(s==='ops') renderOPs();
     else if(s==='fila'){ renderFila(); }
-    else if(s==='acomp'){ acompCarregar(false); }
     else if(s==='fila-op'){ renderFilaOp(); }
     else if(s==='operador'){
       // Define data do filtro = dia operacional da SESSAO (fixado no login), nao mais
@@ -1791,7 +1743,7 @@ function go(s,btn){
     else if(s==='silos'){ silosIniciar(); }
     else if(s==='geral'){ if(!G('ger-fdti').value){ G('ger-fdti').value=hoje(); G('ger-fdtf').value=hoje(); } renderApontamentosGerais(); }
   }
-  var needsOPS = (s==='dashboard'||s==='ops'||s==='fila'||s==='acomp'||s==='fila-op'||s==='operador'||s==='exportar'||s==='envase'||s==='programacao');
+  var needsOPS = (s==='dashboard'||s==='ops'||s==='fila'||s==='fila-op'||s==='operador'||s==='exportar'||s==='envase'||s==='programacao');
   if(needsOPS && OPS.length===0){
     ld(true,'Carregando...');
     DB.ref('ops').once('value').then(function(snap){
@@ -1940,7 +1892,6 @@ function iniciarApp(){
       if(id==='scr-dashboard') renderDash();
       else if(id==='scr-ops') renderOPs();
       else if(id==='scr-fila') renderFila();
-      else if(id==='scr-acomp'){ if(ACOMP.apts) renderAcomp(); }
       else if(id==='scr-fila-op') renderFilaOp();
       else if(id==='scr-operador') renderOpCards();
       else if(id==='scr-exportar'){ popOPSel(); if(G('exp-dt')&&!G('exp-dt').value) G('exp-dt').value=hoje(); }
@@ -2253,7 +2204,7 @@ function progSugLinha(l, dt, aptsTodos, paradasTodas){
   });
 
   if(disp===null||!ops.length){
-    return {taxaDe:taxaDe, sugestao:null, motivo:!ops.length?'Sem OPs programadas para este dia.':'Linha sem apontamentos de extrusão nos últimos '+PROG_SUG_JANELA_DISP+' dias — sem base para disponibilidade.', itens:itens, horasEscala:horasEscala, disp:disp, horasDisp:0, nSetups:nSetups, setupMed:setupMed, confianca:'—', descartados:descartados, somaSaldo:0, horasNec:0};
+    return {sugestao:null, motivo:!ops.length?'Sem OPs programadas para este dia.':'Linha sem apontamentos de extrusão nos últimos '+PROG_SUG_JANELA_DISP+' dias — sem base para disponibilidade.', itens:itens, horasEscala:horasEscala, disp:disp, horasDisp:0, nSetups:nSetups, setupMed:setupMed, confianca:'—', descartados:descartados, somaSaldo:0, horasNec:0};
   }
 
   var horasDisp=Math.max(0, horasEscala*disp - nSetups*setupMed/60);
@@ -2271,7 +2222,7 @@ function progSugLinha(l, dt, aptsTodos, paradasTodas){
     kgCabe+=it.kgCabe;
   });
   var confianca=semTaxa>0?'Baixa':piorFonte===0?'Alta':piorFonte<=1?'Média':'Baixa';
-  return {taxaDe:taxaDe, sugestao:Math.floor(kgCabe/500)*500, itens:itens, horasEscala:horasEscala, disp:disp, horasDisp:horasDisp, nSetups:nSetups, setupMed:setupMed,
+  return {sugestao:Math.floor(kgCabe/500)*500, itens:itens, horasEscala:horasEscala, disp:disp, horasDisp:horasDisp, nSetups:nSetups, setupMed:setupMed,
           confianca:confianca, descartados:descartados, somaSaldo:somaSaldo, horasNec:horasNec, folgaH:restante, semTaxa:semTaxa, diasDisp:diasDisp.length};
 }
 
@@ -7664,264 +7615,6 @@ function corrigirOpsReprogramadas(){
     });
   });
 }
-// ============================================================
-// ACOMPANHAMENTO DA FILA DA EXTRUSÃO — previsto × real
-// ============================================================
-// Somente leitura (extrusao_apts, extrusao_paradas, ops, extrusao_op_concluida).
-// Reaproveita progSugLinha() (kg/h histórico por SKU com cascata, disponibilidade, setup médio).
-// Previsto: plano do DIA ORIGINAL da OP (diasAnteriores[0] || data), simulado na ordem da fila
-//   a partir do início do 1º turno daquele dia. Real: último apontamento de extrusão da OP.
-// Situações: no prazo · passou do turno (terminou num turno depois do previsto, mesmo dia)
-//   · pulou de dia (terminou/vai terminar depois do dia programado) · atrasada (aberta e já
-//   passou do fim previsto).
-var ACOMP={apts:null, paradas:null, dtIni:null, ref:null, atualizado:null, carregando:false};
-
-function acompEscala(dt){ var e=PROG_SUG_ESCALAS[0]; PROG_SUG_ESCALAS.forEach(function(x){ if(dt>=x.desde) e=x; }); return e; }
-function acompN(dt){ var p=dt.split('-'); return Math.round(Date.UTC(+p[0],+p[1]-1,+p[2])/86400000); }
-function acompDt(n){ return new Date(n*86400000).toISOString().slice(0,10); }
-function acompHM(h){ var a=String(h||'0:0').split(':'); return (parseInt(a[0],10)||0)*60+(parseInt(a[1],10)||0); }
-// Minuto absoluto de um horário dentro do dia operacional dt (horário >= início do T1 noturno = noite anterior)
-function acompAbs(dt,hhmm){
-  var e=acompEscala(dt), t1=e.turnos[1]?acompHM(e.turnos[1].ini):1260, m=acompHM(hhmm);
-  return acompN(dt)*1440 + ((t1>=720 && m>=t1) ? m-1440 : m);
-}
-function acompJanelas(dt){
-  var e=acompEscala(dt), out=[];
-  Object.keys(e.turnos).sort().forEach(function(k){ var t=e.turnos[k]; var a=acompAbs(dt,t.ini), b=acompAbs(dt,t.fim); if(b<=a) b+=1440; out.push({dt:dt,turno:+k,a:a,b:b}); });
-  return out.sort(function(x,y){return x.a-y.a;});
-}
-function acompJanelasDe(dtIni, nDias){ var out=[]; for(var i=0;i<nDias;i++) out=out.concat(acompJanelas(progSugAddDias(dtIni,i))); return out; }
-function acompAgora(){ var d=new Date(Date.now()-3*3600000); return acompN(d.toISOString().slice(0,10))*1440 + d.getUTCHours()*60 + d.getUTCMinutes(); }
-// Em que dia operacional/turno cai um minuto absoluto (fora de turno -> próximo turno)
-function acompOnde(m){
-  var n=Math.floor(m/1440), js=acompJanelasDe(acompDt(n-1),3);
-  for(var i=0;i<js.length;i++){ if(m>=js[i].a && m<js[i].b) return {dt:js[i].dt, turno:js[i].turno, m:m, fora:false}; }
-  for(var j=0;j<js.length;j++){ if(js[j].a>=m) return {dt:js[j].dt, turno:js[j].turno, m:m, fora:true}; }
-  return {dt:acompDt(n), turno:1, m:m, fora:true};
-}
-function acompHora(m){ m=Math.round(m); var r=((m%1440)+1440)%1440; return String(Math.floor(r/60)).padStart(2,'0')+':'+String(r%60).padStart(2,'0'); }
-function acompDdm(dt){ if(!dt) return '—'; var p=dt.split('-'); var dow=['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'][new Date(dt+'T12:00:00Z').getUTCDay()]; return dow+' '+p[2]+'/'+p[1]; }
-function acompOndeTxt(o){ return o?acompDdm(o.dt)+' T'+o.turno+' ~'+acompHora(o.m):'—'; }
-// índice comparável de turno (dia operacional + turno)
-function acompIdx(o){ return o?acompN(o.dt)*10+o.turno:0; }
-function acompEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
-function acompRealApt(a){ return Number(a.real)||0; }
-function acompAbsApt(a,fim){ return acompAbs(a.data, fim?(a.horaFim||a.horaIni):(a.horaIni||a.horaFim)) + (fim&&a.horaFim&&a.horaIni&&acompHM(a.horaFim)<acompHM(a.horaIni)&&acompHM(a.horaIni)<720?1440:0); }
-
-function acompCarregar(forcar){
-  var hj=hoje(), di=progSugAddDias(hj,-PROG_SUG_JANELA);
-  if(ACOMP.apts && !forcar && ACOMP.dtIni===di){ renderAcomp(); return; }
-  if(ACOMP.carregando) return;
-  ACOMP.carregando=true;
-  G('acomp-st').textContent='Carregando '+PROG_SUG_JANELA+' dias de apontamentos da extrusão…';
-  Promise.all([
-    DB.ref('extrusao_apts').orderByChild('data').startAt(di).endAt(progSugAddDias(hj,1)).once('value'),
-    DB.ref('extrusao_paradas').orderByChild('data').startAt(di).endAt(progSugAddDias(hj,1)).once('value').catch(function(){return null;})
-  ]).then(function(r){
-    var apts=[], par=[];
-    if(r[0]&&r[0].exists()) r[0].forEach(function(c){ var a=c.val(); if(a&&!a.substituido) apts.push(a); });
-    if(r[1]&&r[1].exists()) r[1].forEach(function(c){ var p=c.val(); if(p&&!p.substituido) par.push(p); });
-    ACOMP.apts=apts; ACOMP.paradas=par; ACOMP.dtIni=di; ACOMP.atualizado=new Date(); ACOMP.carregando=false;
-    acompOuvir();
-    renderAcomp();
-  }).catch(function(e){ ACOMP.carregando=false; G('acomp-st').textContent='Erro ao carregar: '+e.message; });
-}
-// Ao vivo: escuta os apontamentos de ontem em diante e substitui essa parte do cache
-function acompOuvir(){
-  if(ACOMP.ref) return;
-  var desde=progSugAddDias(hoje(),-1);
-  ACOMP.ref=DB.ref('extrusao_apts').orderByChild('data').startAt(desde);
-  ACOMP.ref.on('value',function(snap){
-    if(!ACOMP.apts) return;
-    var novos=[]; if(snap.exists()) snap.forEach(function(c){ var a=c.val(); if(a&&!a.substituido) novos.push(a); });
-    ACOMP.apts=ACOMP.apts.filter(function(a){return a.data<desde;}).concat(novos);
-    ACOMP.atualizado=new Date();
-    var at=document.querySelector('.scr.on'); if(at&&at.id==='scr-acomp') renderAcomp();
-  },function(err){ console.warn('Acompanhamento: listener extrusao_apts', err.message); });
-}
-function acompParar(){ if(ACOMP.ref){ ACOMP.ref.off(); ACOMP.ref=null; } ACOMP.apts=null; ACOMP.paradas=null; ACOMP.dtIni=null; }
-
-// Consome 'min' minutos de produção a partir de 'ini', só dentro dos turnos da escala
-function acompConsumir(janelas, ini, min){
-  var cur=ini, i=0, inicio=null;
-  while(i<janelas.length && janelas[i].b<=cur) i++;
-  if(min<=0){ if(i<janelas.length && cur<janelas[i].a) cur=janelas[i].a; return {ini:cur, fim:cur}; }
-  while(min>0.5 && i<janelas.length){
-    if(cur<janelas[i].a) cur=janelas[i].a;
-    if(inicio===null) inicio=cur;
-    var d=Math.min(min, janelas[i].b-cur); cur+=d; min-=d;
-    if(cur>=janelas[i].b) i++;
-  }
-  return {ini:inicio===null?cur:inicio, fim:cur, sobra:min};
-}
-
-function acompLinha(l){
-  var nm=l.nome+' ('+l.maq+')', hj=hoje(), agoraM=acompAgora();
-  var sug=progSugLinha(l, hj, ACOMP.apts, ACOMP.paradas);
-  var taxaDe=sug.taxaDe, disp=(sug.disp&&sug.disp>0)?sug.disp:1, setupMed=sug.setupMed||PROG_SUG_SETUP_PADRAO;
-  // apontamentos da linha por OP
-  var aptsL=ACOMP.apts.filter(function(a){return a.linha===nm;});
-  var porOP={};
-  aptsL.forEach(function(a){
-    if(!a.opFbKey) return;
-    var x=porOP[a.opFbKey]=porOP[a.opFbKey]||{kg:0, ini:Infinity, fim:-Infinity, turnos:{}, kgPorDia:{}};
-    var kg=acompRealApt(a); if(kg<=0) return;
-    var ai=acompAbsApt(a,false), af=acompAbsApt(a,true);
-    x.kg+=kg; x.ini=Math.min(x.ini,ai); x.fim=Math.max(x.fim,af);
-    var o=acompOnde(ai); x.turnos[o.dt+'|'+o.turno]=o;
-    x.kgPorDia[a.data]=(x.kgPorDia[a.data]||0)+kg;
-  });
-  function kgAntes(fb,dt){ var x=porOP[fb]; if(!x) return 0; var s=0; Object.keys(x.kgPorDia).forEach(function(d){ if(d<dt) s+=x.kgPorDia[d]; }); return s; }
-  function progExt(o){ return Number(o.progExtOriginal)||Number(o.prog)||0; }
-  function concluida(o){ return !!(EXT_CONCLUIDA&&EXT_CONCLUIDA[o.fbKey]); }
-  function taxa(o){ var t=taxaDe((o.cod||'').toUpperCase()); return t?{kgh:t.kgh*disp, kghBruto:t.kgh, fonte:t.fonte}:null; }
-  function diaOrig(o){ return (o.diasAnteriores&&o.diasAnteriores.length)?o.diasAnteriores[0]:o.data; }
-  var opsL=OPS.filter(function(o){ return o.linha===nm && o.data; });
-  function ordem(a,b){ var pa=a.filaPosicao!==undefined?a.filaPosicao:9999, pb=b.filaPosicao!==undefined?b.filaPosicao:9999; return pa!==pb?pa-pb:((a.criadoEm||'')>(b.criadoEm||'')?1:-1); }
-
-  // ---------- PREVISTO: plano de cada dia (OPs com dia original = D, na ordem da fila) ----------
-  var prev={}, nDias=parseInt((G('acomp-dias')||{}).value,10)||7;
-  var dIni=progSugAddDias(hj,-(nDias-1));
-  for(var k=0;k<nDias+1;k++){
-    var D=progSugAddDias(dIni,k); if(D>progSugAddDias(hj,1)) break;
-    var doDia=opsL.filter(function(o){return diaOrig(o)===D;}).sort(ordem);
-    if(!doDia.length) continue;
-    var jan=acompJanelasDe(D,6), cur=jan[0].a, codAnt=null;
-    doDia.forEach(function(o){
-      var saldo=Math.max(progExt(o)-kgAntes(o.fbKey,D),0), tx=taxa(o), cod=(o.cod||'').toUpperCase();
-      if(saldo<=0){ prev[o.fbKey]={fim:null, semSaldo:true}; return; }
-      if(!tx){ prev[o.fbKey]={fim:null, semTaxa:true}; return; }
-      if(codAnt&&codAnt!==cod) cur=acompConsumir(jan,cur,setupMed).fim;
-      codAnt=cod;
-      var r=acompConsumir(jan,cur,saldo/tx.kgh*60); cur=r.fim;
-      prev[o.fbKey]={ini:acompOnde(r.ini), fim:acompOnde(r.fim-1), horas:saldo/tx.kgh};
-    });
-  }
-
-  // ---------- AGORA: OP rodando + fila aberta projetada a partir de agora ----------
-  var ult=null; aptsL.forEach(function(a){ if(acompRealApt(a)<=0) return; var m=acompAbsApt(a,true); if(!ult||m>ult.m) ult={a:a,m:m}; });
-  var rodando=null, ritmo=null;
-  if(ult && agoraM-ult.m<=150){
-    rodando=OPS.filter(function(o){return o.fbKey===ult.a.opFbKey;})[0]||null;
-    // ritmo das últimas ~2 h na linha
-    var kg2=0, min2=0; aptsL.forEach(function(a){ var m=acompAbsApt(a,true); if(agoraM-m<=150 && a.opFbKey===ult.a.opFbKey){ kg2+=acompRealApt(a); min2+=progSugMinApt(a); } });
-    if(min2>0) ritmo=kg2/(min2/60);
-  }
-  var abertas=opsL.filter(function(o){ return !concluida(o) && o.status!=='Concluida'; });
-  abertas.sort(function(a,b){ return a.data!==b.data?(a.data<b.data?-1:1):ordem(a,b); });
-  if(rodando){ abertas=[rodando].concat(abertas.filter(function(o){return o.fbKey!==rodando.fbKey;})); }
-  var janA=acompJanelasDe(progSugAddDias(hj,-1),12), curA=agoraM, codA=rodando?(rodando.cod||'').toUpperCase():(ult?String(ult.a.cod||'').toUpperCase():null);
-  var fila=[], proj={};
-  abertas.forEach(function(o,ix){
-    var ext=porOP[o.fbKey]?porOP[o.fbKey].kg:0, saldo=Math.max(progExt(o)-ext,0), tx=taxa(o), cod=(o.cod||'').toUpperCase();
-    var it={op:o, ext:ext, saldo:saldo, taxa:tx, setup:false, rodando:rodando&&o.fbKey===rodando.fbKey};
-    if(saldo>0 && tx){
-      if(codA&&codA!==cod&&!it.rodando){ it.setup=true; curA=acompConsumir(janA,curA,setupMed).fim; }
-      codA=cod;
-      var r=acompConsumir(janA,curA,saldo/tx.kgh*60); curA=r.fim;
-      it.ini=acompOnde(r.ini); it.fim=acompOnde(r.fim-1); it.horas=saldo/tx.kgh;
-      proj[o.fbKey]=it.fim;
-    }
-    fila.push(it);
-  });
-
-  // ---------- SITUAÇÃO por OP (período) ----------
-  var linhas=[];
-  opsL.forEach(function(o){
-    var D=diaOrig(o); if(D<dIni||D>progSugAddDias(hj,1)) return;
-    var p=prev[o.fbKey]||{}, x=porOP[o.fbKey], conc=concluida(o);
-    var fimReal=(conc&&x&&x.fim>-Infinity)?acompOnde(x.fim-1):null;
-    var fimProj=!conc?proj[o.fbKey]:null;
-    var fimUsado=fimReal||fimProj||null;
-    var sit='ok', txt='No prazo';
-    var pulou=(o.diasAnteriores&&o.diasAnteriores.length) || (fimUsado&&fimUsado.dt>D);
-    if(!p.fim && !p.semSaldo){ sit='sem'; txt=p.semTaxa?'Sem histórico de kg/h':'—'; }
-    if(p.semSaldo && !conc && !(x&&x.kg)){ sit='sem'; txt='Sem saldo'; }
-    if(pulou){ sit='pulou'; txt=fimReal?'Terminou '+(acompN(fimReal.dt)-acompN(D))+' dia(s) depois':'Pulou para '+acompDdm(fimUsado?fimUsado.dt:o.data); }
-    else if(p.fim && fimUsado && acompIdx(fimUsado)>acompIdx(p.fim)){ sit='turno'; txt='Passou do turno (prev. T'+p.fim.turno+', '+(fimReal?'terminou':'vai terminar')+' T'+fimUsado.turno+')'; }
-    if(!conc && p.fim && agoraM>p.fim.m && sit!=='pulou'){ sit='atraso'; txt='Atrasada — devia ter terminado '+acompOndeTxt(p.fim); }
-    else if(!conc && p.fim && agoraM>p.fim.m && sit==='pulou'){ txt+=' · atrasada'; }
-    var turnos=x?Object.keys(x.turnos).map(function(kk){return x.turnos[kk];}).sort(function(a,b){return acompIdx(a)-acompIdx(b);}):[];
-    linhas.push({op:o, linha:l, D:D, prev:p, fimReal:fimReal, fimProj:fimProj, conc:conc, sit:sit, txt:txt, turnos:turnos, ext:x?x.kg:0, prog:progExt(o)});
-  });
-  return {l:l, nm:nm, sug:sug, disp:disp, setupMed:setupMed, rodando:rodando, ritmo:ritmo, ult:ult, fila:fila, linhas:linhas, agoraM:agoraM};
-}
-
-function renderAcomp(){
-  if(!ACOMP.apts){ acompCarregar(false); return; }
-  var sel=G('acomp-ln');
-  if(sel && sel.options.length<=1){ LINHAS.forEach(function(l){ var op=document.createElement('option'); op.value=l.id; op.textContent=l.nome+' ('+l.maq+')'; sel.appendChild(op); }); }
-  var fl=sel?sel.value:'';
-  var res=LINHAS.filter(function(l){return !fl||l.id===fl;}).map(acompLinha);
-  var at=ACOMP.atualizado;
-  G('acomp-st').textContent='Ao vivo · atualizado às '+(at?String(at.getHours()).padStart(2,'0')+':'+String(at.getMinutes()).padStart(2,'0'):'—')+' · '+ACOMP.apts.length+' apontamentos de extrusão em '+PROG_SUG_JANELA+' dias';
-
-  // KPIs
-  var todas=[]; res.forEach(function(r){ todas=todas.concat(r.linhas); });
-  var nAt=todas.filter(function(x){return x.sit==='atraso'||(x.sit==='pulou'&&!x.conc);}).length;
-  var nPul=todas.filter(function(x){return x.sit==='pulou';}).length;
-  var nTur=todas.filter(function(x){return x.sit==='turno';}).length;
-  var aval=todas.filter(function(x){return x.sit!=='sem';}), nOk=aval.filter(function(x){return x.sit==='ok';}).length;
-  var kp=[[nAt,'OPs atrasadas em aberto',nAt?'bad':''],[nPul,'pularam para outro dia',nPul?'bad':''],[nTur,'passaram do turno previsto',nTur?'warn':''],[aval.length?Math.round(nOk/aval.length*100)+'%':'—','no prazo ('+nOk+' de '+aval.length+')','']];
-  G('acomp-kpis').innerHTML=kp.map(function(k){return '<div class="ac-k '+k[2]+'"><b>'+k[0]+'</b><span>'+k[1]+'</span></div>';}).join('');
-
-  // Agora por máquina
-  var h='';
-  res.forEach(function(r){
-    h+='<div class="ac-l"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><h3>'+acompEsc(r.nm)+'</h3><span style="font-size:11px;color:#888780">disp. '+Math.round(r.disp*100)+'% · setup '+Math.round(r.setupMed)+' min</span></div>';
-    if(r.rodando){
-      var o=r.rodando, it=r.fila[0], tx=it&&it.taxa, pc=pct(it?it.ext:0, Number(o.progExtOriginal)||Number(o.prog)||0);
-      var rit=r.ritmo&&tx?Math.round(r.ritmo/tx.kghBruto*100):null;
-      h+='<div class="ac-run"><div style="font-size:11px;color:#739630;font-weight:700">● RODANDO AGORA</div>'+
-        '<div style="font-weight:700">'+acompEsc(o.id)+' <span style="font-weight:400;color:#4a664a">'+acompEsc(o.desc||o.cod)+'</span></div>'+
-        '<div style="font-size:12px">'+fN(Math.round(it?it.ext:0))+' de '+fN(Number(o.progExtOriginal)||Number(o.prog)||0)+' kg ('+pc+'%)'+
-        (r.ritmo?' · ritmo '+fN(Math.round(r.ritmo))+' kg/h'+(rit!==null?' <span class="tg '+(rit>=95?'o':rit>=80?'w':'c')+'">'+rit+'% do histórico</span>':''):'')+'</div>'+
-        '<div class="bar"><i style="width:'+Math.min(pc,100)+'%"></i></div>'+
-        (it&&it.fim?'<div style="font-size:12px;margin-top:4px">Previsão de término: <b>'+acompOndeTxt(it.fim)+'</b>'+acompTagsFila(it,r)+'</div>':'')+'</div>';
-    } else {
-      h+='<div class="ac-run parada"><div style="font-size:11px;color:#a93226;font-weight:700">○ SEM APONTAMENTO NAS ÚLTIMAS 2,5 H</div>'+
-        (r.ult?'<div style="font-size:12px">Último: '+acompEsc(r.ult.a.opNum||'')+' '+acompEsc(r.ult.a.cod||'')+' · '+acompDdm(r.ult.a.data)+' '+acompEsc(r.ult.a.horaFim||'')+'</div>':'')+'</div>';
-    }
-    var prox=r.fila.filter(function(it){return !it.rodando;}).slice(0,6);
-    if(!prox.length) h+='<div style="font-size:12px;color:#888780;padding:6px 0">Fila vazia.</div>';
-    prox.forEach(function(it,ix){
-      var o=it.op;
-      h+='<div class="ac-q"><span class="n">'+(ix+1)+'</span><div><div><b>'+acompEsc(o.id)+'</b>'+(it.setup?' <span title="setup previsto" style="color:#b8860b">⚙</span>':'')+'</div><div class="p">'+acompEsc(o.desc||o.cod)+'</div>'+
-        '<div style="font-size:11px;color:#4a664a">saldo '+fN(Math.round(it.saldo))+' kg'+(it.taxa?' · '+fN(Math.round(it.taxa.kghBruto))+' kg/h'+(it.taxa.fonte!=='sku'?'*':'')+' · '+(Math.round(it.horas*10)/10).toLocaleString('pt-BR')+' h':' · sem kg/h histórico')+'</div>'+acompTagsFila(it,r)+'</div>'+
-        '<div class="f">'+(it.fim?'<div style="font-size:11px;color:#888780">termina</div>'+acompDdm(it.fim.dt)+' T'+it.fim.turno+'<div style="font-size:11px;color:#888780">~'+acompHora(it.fim.m)+'</div>':'—')+'</div></div>';
-    });
-    if(r.fila.length-(r.rodando?1:0)>6) h+='<div style="font-size:11px;color:#888780;padding-top:4px">+ '+(r.fila.length-(r.rodando?1:0)-6)+' OP(s) na fila</div>';
-    h+='</div>';
-  });
-  G('acomp-agora').innerHTML=h;
-
-  // Tabela previsto × real (problemas primeiro)
-  var ordemSit={atraso:0,pulou:1,turno:2,ok:3,sem:4};
-  todas.sort(function(a,b){ return (ordemSit[a.sit]-ordemSit[b.sit]) || (a.D<b.D?1:a.D>b.D?-1:0); });
-  var cls={atraso:'c',pulou:'c',turno:'w',ok:'o',sem:'i'}, ic={atraso:'⚠',pulou:'↷',turno:'⏱',ok:'✔',sem:'—'};
-  var tb=todas.map(function(x){
-    var o=x.op, pcE=pct(x.ext,x.prog);
-    var rod=x.turnos.map(function(t){return acompDdm(t.dt).split(' ')[0]+' T'+t.turno;}).join(', ')||'—';
-    var fimTxt=x.fimReal?'<b>'+acompOndeTxt(x.fimReal)+'</b>':(x.fimProj?'<span style="color:#888780">projeção</span> '+acompOndeTxt(x.fimProj):(x.conc?'concluída':'—'));
-    return '<tr><td><span class="tg '+cls[x.sit]+'">'+ic[x.sit]+' '+acompEsc(x.txt)+'</span></td>'+
-      '<td><b>'+acompEsc(o.id)+'</b><br><span style="color:#4a664a">'+acompEsc(o.desc||o.cod)+'</span></td>'+
-      '<td>'+acompEsc(x.linha.nome)+'</td><td>'+acompDdm(x.D)+(o.diasAnteriores&&o.diasAnteriores.length?'<br><span style="font-size:11px;color:#a93226">movida '+o.diasAnteriores.length+'×</span>':'')+'</td>'+
-      '<td>'+(x.prev.fim?acompOndeTxt(x.prev.fim):'—')+'</td><td>'+fimTxt+'</td><td style="font-size:11px">'+acompEsc(rod)+'</td>'+
-      '<td style="text-align:right;white-space:nowrap">'+fN(Math.round(x.ext))+' kg<br><span style="font-size:11px;color:#888780">'+pcE+'%</span></td></tr>';
-  }).join('');
-  G('acomp-tb').innerHTML=tb||'<tr><td colspan="8" style="color:#888780;padding:12px">Nenhuma OP programada no período.</td></tr>';
-}
-
-function acompTagsFila(it,r){
-  var o=it.op, t='';
-  if(o.diasAnteriores&&o.diasAnteriores.length) t+='<span class="tg c">↷ veio de '+acompDdm(o.diasAnteriores[0])+'</span>';
-  if(it.fim && it.fim.dt>o.data) t+='<span class="tg c">↷ vai pular p/ '+acompDdm(it.fim.dt)+'</span>';
-  if(it.ini && it.fim && acompIdx(it.fim)>acompIdx(it.ini)) t+='<span class="tg w">⏱ passa do T'+it.ini.turno+' p/ T'+it.fim.turno+'</span>';
-  if(!it.taxa) t+='<span class="tg i">? sem histórico</span>';
-  return t?'<div>'+t+'</div>':'';
-}
-
-
 function renderFila(){
   var grid=G('fila-grid'); if(!grid) return;
   var isPCP=SES&&(SES.perfil==='pcp'||SES.perfil==='admin');
