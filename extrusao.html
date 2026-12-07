@@ -2217,9 +2217,13 @@ function renderLinhaCard(linha){
         h+='<span class="hist-info" style="flex:1">'+p.descricao+(p.obs?' — '+p.obs:'')+'</span>';
         if(p.reprocessoKg) h+='<span style="font-size:10px;font-weight:700;color:#8a5a00;background:#fff3cd;padding:1px 6px;border-radius:4px;margin-right:4px;flex-shrink:0">♻ '+fN(p.reprocessoKg)+'kg'+(p.reprocessoOpNum?' · '+p.reprocessoOpNum:'')+'</span>';
         if(p.robo&&isAdminRender){
-        h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" title="Admin: alterar horário/motivo (o robô não mexe mais neste registro)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
+        h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" title="Alterar horário/motivo (o robô não mexe mais neste registro)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
         h+='<button data-fk="'+p.fbKey+'" onclick="excluirParadaOperador(this.dataset.fk)" title="Admin: excluir (o robô não recria)" style="background:#c0392b;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0;margin-left:2px">🗑</button>';
+        } else if(p.robo&&p.horaFim){
+        // operador também corrige horário e motivo da parada do robô (já encerrada); excluir continua só admin
+        h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" title="Alterar horário/motivo (o robô não mexe mais neste registro)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
         } else if(p.robo){
+        // parada ainda aberta: só o motivo (o horário de retorno quem fecha é o Libracom)
         h+='<button data-l="'+linha+'" onclick="abrirParadasAuto(this.dataset.l)" title="Alterar o motivo" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
         } else {
         h+='<button data-fk="'+p.fbKey+'" onclick="editarParadaOp(this.dataset.fk)" style="background:#739630;color:#fff;border:none;padding:2px 8px;border-radius:5px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0">✏️</button>';
@@ -7332,12 +7336,18 @@ function admSalvar(fbKey){
     // para recalcular os dois lados caso a OP ativa tenha mudado entre um fechamento e outro
     var itemAnterior=ADM_DADOS.paradas.find(function(p){return p.fbKey===fbKey;});
     var opAnteriorFk=itemAnterior?itemAnterior.reprocessoOpFbKey:"";
-    if(itemAnterior&&itemAnterior.robo){       // correção do admin em parada do robô: o robô não mexe mais nela
+    if(itemAnterior&&itemAnterior.robo){       // correção (admin ou operador) em parada do robô: o robô não mexe mais nela
       updates.travado=true; updates.editadoPor=SES.login; updates.editadoEm=new Date().toISOString();
       updates.antesEdicao={horaIni:itemAnterior.horaIni||"",horaFim:itemAnterior.horaFim||"",codMotivo:itemAnterior.codMotivo||"",descricao:itemAnterior.descricao||""};
+      if(!updates.horaIni||!updates.horaFim){toast("Informe início e retorno da parada","err");return;}
     }
     DB.ref("extrusao_paradas/"+fbKey).update(updates).then(function(){
-      fM("m-admin-corr");toast("Parada corrigida!","ok");admBuscar();
+      fM("m-admin-corr");toast("Parada corrigida!","ok");if(SES&&SES.perfil==="admin")admBuscar();
+      if(itemAnterior&&typeof registrarLog==="function"){
+        var ant=itemAnterior;
+        registrarLog("parada","Editou parada"+(ant.robo?" do robô":"")+": "+(ant.horaIni||"")+"-"+(ant.horaFim||"")+" "+(ant.descricao||"")+
+          " → "+updates.horaIni+"-"+updates.horaFim+" "+(updates.descricao||ant.descricao||""),ant.linha||"");
+      }
       if(updates.reprocessoOpFbKey) recalcularReprocessoOp(updates.reprocessoOpFbKey);
       if(opAnteriorFk && opAnteriorFk!==updates.reprocessoOpFbKey) recalcularReprocessoOp(opAnteriorFk);
       if(itemAnterior) recalcularTotalTurno(itemAnterior.data,itemAnterior.turno,itemAnterior.linha);
