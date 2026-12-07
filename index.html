@@ -693,7 +693,7 @@ tr:hover td{background:rgba(2,79,43,.03)}
   </div>
   <div id="pdf-status" style="display:none;padding:6px 10px;border-radius:4px;font-size:12px;margin-bottom:8px"></div>
   <div class="fr"><div class="fg"><label class="fl">No da OP <span style="color:#739630;font-size:11px">(do TOTVS)</span></label><input type="text" id="nopid" placeholder="ex: 06296101001"></div><div class="fg"><label class="fl">Produto <span style="color:#739630;font-size:11px">(digite codigo ou descricao)</span></label><input type="text" id="nopc" list="prodlist_dl" autocomplete="off" placeholder="Digite para buscar..." oninput="fillDesc()"><datalist id="prodlist_dl"></datalist></div><div class="fg"><label class="fl">Descricao</label><input type="text" id="nopd" readonly style="opacity:.6"></div></div>
-  <div class="fr fr3"><div class="fg"><label class="fl">Lote</label><input type="text" id="nopl" placeholder="LOT-2026-XXX"></div><div class="fg"><label class="fl">Tipo</label><select id="nopt" onchange="atualizarHintQtdProg()"><option value="SC">Sacaria (SC)</option><option value="BG">Big Bag (BG)</option><option value="KG">KG Granel</option></select></div><div class="fg"><label class="fl">Linha</label><select id="nopln"><option>Linha 1 (E-240)</option><option>Linha 2 (E-200)</option><option>Linha 4 (Andritz I)</option><option>Linha 5 (Andritz II)</option></select></div></div>
+  <div class="fr fr3"><div class="fg"><label class="fl">Lote</label><input type="text" id="nopl" placeholder="LOT-2026-XXX"></div><div class="fg"><label class="fl">Tipo</label><select id="nopt" onchange="atualizarHintQtdProg();atualizarHintTipoNova()"><option value="SC">Sacaria (SC)</option><option value="BG">Big Bag (BG)</option><option value="KG">KG Granel</option></select><div id="nopt-hint" style="display:none;margin-top:4px;padding:6px 8px;border-radius:var(--r);font-size:11px;background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.4);color:#7a5a10"></div></div><div class="fg"><label class="fl">Linha</label><select id="nopln"><option>Linha 1 (E-240)</option><option>Linha 2 (E-200)</option><option>Linha 4 (Andritz I)</option><option>Linha 5 (Andritz II)</option></select></div></div>
   <div class="fr"><div class="fg"><label class="fl">Quantidade Programada <span style="color:#739630;font-size:10px">(em KG)</span></label><input type="number" id="nopq" min="0" oninput="atualizarHintQtdProg()"><div id="nopq-hint" style="font-size:11px;color:#739630;margin-top:3px"></div></div><div class="fg"><label class="fl">Data</label><input type="date" id="nopdt"></div></div>
   <div class="fg"><label class="fl">Observacoes</label><input type="text" id="nopo" placeholder="Instrucoes para o operador..."></div>
   <div class="mfoot"><button class="btn bsm" onclick="fM('mop')">Cancelar</button><button class="btn bsm bp" onclick="salvarOP()">Criar OP</button></div>
@@ -1971,6 +1971,7 @@ function fillDesc(){
   var p=resolveProdutoDigitado();
   G('nopd').value=p?p.desc:'';
   if(p) G('nopt').value=(p.unid==='KG'?'KG':p.unid==='BG'?'BG':'SC');
+  atualizarHintTipoNova();
 }
 
 // ============================================================
@@ -2832,6 +2833,7 @@ function abrirNovaOP(){
   if(G('nopid')) G('nopid').value='';
   if(G('pdf-status')){G('pdf-status').style.display='none';G('pdf-status').textContent='';}
   atualizarHintQtdProg();
+  if(G('nopt-hint')) G('nopt-hint').style.display='none';
   G('mop').classList.add('on');
 }
 
@@ -3024,12 +3026,47 @@ function atualizarHintTipoEd(){
   for(var p=0;p<PRODS.length;p++){if(PRODS[p].cod===op.cod){prod=PRODS[p];break;}}
   if(prod&&prod.unid&&prod.unid!==tipoNovo){
     alerta=true;
-    msg+='<br>&#9888; O cadastro do produto '+op.cod+' está como <strong>'+prod.unid+'</strong>. Se o erro veio do cadastro, corrija lá também para não repetir nas próximas OPs.';
+    msg+='<br>'+msgDivergenciaCadastro(op.cod,prod.unid,tipoNovo);
   }
   el.innerHTML=msg;
   el.style.background=alerta?'rgba(210,153,34,.12)':'rgba(2,79,43,.06)';
   el.style.border='1px solid '+(alerta?'rgba(210,153,34,.4)':'rgba(2,79,43,.2)');
   el.style.color=alerta?'#7a5a10':'#024f2b';
+  el.style.display='block';
+}
+
+// Unidade embutida no final do código do SKU (ex.: RGF0336CESC -> SC). '' se não houver.
+function unidPeloCodigo(cod){ var m=/(SC|KG|BG)$/.exec((cod||'').toUpperCase()); return m?m[1]:''; }
+// SKU "irmão" na unidade desejada (ex.: RGF0336CESC + KG -> RGF0336CEKG), se existir no cadastro.
+function skuIrmao(cod,unid){
+  if(!unidPeloCodigo(cod)) return null;
+  var alvo=cod.toUpperCase().slice(0,-2)+unid;
+  for(var i=0;i<PRODS.length;i++){ if(PRODS[i].cod===alvo) return PRODS[i]; }
+  return null;
+}
+// Texto do aviso quando o tipo escolhido diverge da unidade do cadastro.
+// Distingue "SKU é de outra embalagem" (cadastro certo; o SKU da OP é que pode estar errado)
+// de "cadastro possivelmente errado" (só Admin corrige; OP pode ser salva normalmente).
+function msgDivergenciaCadastro(cod,unidCad,tipoNovo){
+  var nomeU={SC:'sacaria (SC)',BG:'big bag (BG)',KG:'granel (KG)'};
+  var unidCod=unidPeloCodigo(cod);
+  if(unidCod&&unidCod===unidCad){
+    var irm=skuIrmao(cod,tipoNovo);
+    return '&#8505; O SKU <strong>'+cod+'</strong> é de '+nomeU[unidCad]+' — o cadastro está coerente, <strong>não precisa alterar</strong>.'+
+      (irm?' Para '+nomeU[tipoNovo]+' existe o SKU <strong>'+irm.cod+'</strong>: confira se a OP no TOTVS não deveria ser dele.':'')+
+      ' Se for exceção só desta OP, pode salvar.';
+  }
+  if(SES&&SES.perfil==='admin')
+    return '&#9888; O cadastro do produto '+cod+' está como <strong>'+unidCad+'</strong>. Se o erro veio do cadastro, corrija em Admin &rarr; Produtos para não repetir nas próximas OPs.';
+  return '&#9888; O cadastro do produto '+cod+' está como <strong>'+unidCad+'</strong>. Esta OP pode ser salva normalmente; se o cadastro estiver errado, avise o Admin (só ele altera produtos).';
+}
+
+// Mesmo aviso na Nova OP, ao trocar o Tipo manualmente
+function atualizarHintTipoNova(){
+  var el=G('nopt-hint'); if(!el) return;
+  var prod=resolveProdutoDigitado(), tipo=G('nopt').value;
+  if(!prod||!prod.unid||prod.unid===tipo){ el.style.display='none'; return; }
+  el.innerHTML=msgDivergenciaCadastro(prod.cod,prod.unid,tipo);
   el.style.display='block';
 }
 
@@ -3060,7 +3097,9 @@ function salvarEdicao(){
     if(normOpLote(novoId)!==normOpLote(op.id)) mexeu.push('número');
     if(normOpLote(novoLote)!==normOpLote(op.lote)) mexeu.push('lote');
     if((G('edln').value||'')!==(op.linha||'')) mexeu.push('linha');
-    if(tipoNovoChk&&tipoNovoChk!==(op.tipo||'KG')) mexeu.push('tipo');
+    // Tipo NÃO entra na trava: troca de tipo só muda exibição/apontamento (KG gravado não muda)
+    // e é necessária em desvio operacional (ex.: conflito de linha -> joga para granel).
+    // Exige motivo e fica registrada em log (ver _salvarEdicaoCont).
   }
   if(!op||!mexeu.length){ _salvarEdicaoCont(); return; }
   var kgProd=(Number(op.real)||0)+(Number(op.realExtrusao)||0)+(Number(op.t1)||0)+(Number(op.t2)||0)+(Number(op.t3)||0);
@@ -3117,7 +3156,12 @@ function salvarEdicao(){
             'As quantidades em KG não mudam. Muda a unidade de exibição, o apontamento dos operadores e a classificação nos relatórios (sacaria / big bag / granel).';
     if(kgApt>0) txt+='\n\nATENÇÃO: esta OP já tem '+fN(kgApt)+' kg apontados'+(fatN>1?' (= '+fN(Math.round(kgApt/fatN))+' '+(tipoNovo==='SC'?'sc':'bg')+')':'')+'. Confira se os apontamentos foram feitos na unidade correta.';
     if(!confirm(txt)) return;
+    var motivoTipo=prompt('Motivo da troca de tipo '+tipoAnt+' → '+tipoNovo+' (obrigatório)\nEx.: conflito de linha, falta de embalagem...','');
+    if(motivoTipo===null) return;
+    motivoTipo=motivoTipo.trim();
+    if(motivoTipo.length<3){ toast('Informe o motivo da troca de tipo','err'); return; }
     upd.tipo=tipoNovo;
+    upd.tipoMotivo=motivoTipo;
     upd.t1sc=Math.round((Number(op.t1)||0)/fatN);
     upd.t2sc=Math.round((Number(op.t2)||0)/fatN);
     upd.t3sc=Math.round((Number(op.t3)||0)/fatN);
@@ -3129,7 +3173,7 @@ function salvarEdicao(){
 
   ld(true,'Salvando...');
   DB.ref('ops/'+fbKey).update(upd).then(function(){
-    if(tipoMudou) addLog('ALTERAR_TIPO_OP', (op.id||fbKey)+' | '+tipoAnt+' -> '+tipoNovo);
+    if(tipoMudou) addLog('ALTERAR_TIPO_OP', (op.id||fbKey)+' | '+tipoAnt+' -> '+tipoNovo+' | motivo: '+upd.tipoMotivo);
     // Se a data da OP mudou, atualiza tambem todos os apontamentos e perdas_diarias desta OP
     if(dataMudou){
       return _atualizarDataApontamentos(fbKey, novaData);
