@@ -41,6 +41,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 .ctl input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
 .ctl select{min-height:34px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;padding:0 10px;font-size:13px;max-width:100%}
 .ctl select option{color:#1a2e1a}
+#cUsuario::placeholder{color:rgba(255,255,255,.6)}
 .seg2{display:inline-flex;gap:2px}
 .seg2 button{min-height:34px;padding:0 12px;background:transparent;border:0;border-radius:6px;color:rgba(255,255,255,.75);font-weight:500;font-size:13px;cursor:pointer}
 .seg2 button:hover{background:rgba(255,255,255,.12);color:#fff}.seg2 button.on{background:#739630;color:#fff}
@@ -61,6 +62,7 @@ button,select,input,textarea{font:inherit;color:inherit}
     <span class="pill">PCP · Programação semanal</span>
   </div>
   <div class="ctl">
+    <input type="text" id="cUsuario" maxlength="40" placeholder="Seu nome" aria-label="Seu nome (aparece quando você envia a planilha)" title="Aparece para todos quando você envia a planilha" style="min-height:34px;width:120px;border-radius:6px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;padding:0 10px;font-size:13px">
     <label class="file" for="arq">&#8679; Abrir planilha</label><input type="file" id="arq" accept=".xlsx,.xls">
     <select id="semSel" aria-label="Semana"></select>
     <div class="seg2" role="group" aria-label="Modo de cálculo"><button id="mReal" type="button">Ritmo real</button><button id="mTurno" type="button">Encaixe no turno</button></div>
@@ -68,6 +70,7 @@ button,select,input,textarea{font:inherit;color:inherit}
     <span id="st"></span>
   </div>
 </header>
+<div id="novaBar" style="display:none;background:#fdf0cf;border-bottom:1px solid #e8d08a;padding:8px 18px;font-size:13px;color:#5a4300"><span id="novaTxt"></span> <button class="btn pri" id="novaOk" type="button" style="min-height:30px;margin-left:8px">Atualizar agora</button></div>
 <div class="phead"><div class="wrap">
   <h1 id="tit">Programação da semana</h1>
   <p class="sub" id="fonte">Carregando…</p>
@@ -103,6 +106,11 @@ button,select,input,textarea{font:inherit;color:inherit}
 .ch small{opacity:.9;font-size:11.5px}
 .ch.SACARIA{background:var(--sac)}.ch.BAG{background:var(--bag)}.ch.GRANEL{background:var(--gra);color:#fff}.ch.PET,.ch.PARADA,.ch.q{background:var(--neu);color:var(--ink)}
 .ch.dim{opacity:.18}
+.ch.IN{background:#fff;color:#1a2e1a;border:1.5px dashed #c0392b;font-size:12px}
+.ch .out{display:block;font-size:11px;font-weight:700;color:#fff;background:rgba(192,57,43,.85);border-radius:3px;padding:0 4px;margin-top:2px;width:fit-content}
+.qd .hd .cheio{display:block;margin-top:4px;font-size:11px;color:#c0392b;font-weight:600;line-height:1.3}
+.qd .hd .enc{font-size:10.5px;background:#eef2ee;color:#4a664a;border-radius:4px;padding:0 5px;margin-left:4px;font-weight:600}
+.cd.passado{background:#fafbfa}
 .ch.SETUP{background:transparent;color:var(--ink);border:1.5px dashed var(--warn);font-size:11.5px}
 .bar.SETUP{background:repeating-linear-gradient(135deg,var(--warn) 0 4px,transparent 4px 8px);color:var(--ink)}
 .ld{height:5px;border-radius:3px;background:var(--line);margin-top:6px;overflow:hidden}.ld i{display:block;height:100%;background:var(--good)}.ld i.w{background:var(--warn)}.ld i.c{background:var(--crit)}
@@ -327,7 +335,8 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600}
       <label>Linhas em big bag<input type="number" id="cBag" min="1"></label>
       <label>Granel S1–S7<input type="number" id="cGa" min="0"></label>
       <label>Granel S8–S11<input type="number" id="cGb" min="0"></label>
-      <label>Troca de matriz padrão (min, quando não há média)<input type="number" id="cTroca" min="0" step="5"></label>
+      <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cReplan" style="width:20px;height:20px;min-height:0"> Passar o que não foi feito para o dia seguinte (replanejar a partir de hoje)</label>
+       <label>Troca de matriz padrão (min, quando não há média)<input type="number" id="cTroca" min="0" step="5"></label>
       <label>Escada das micro (mm, do maior ao menor)<input type="text" id="cEscada" inputmode="decimal"></label>
       <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cMicroE" style="width:20px;height:20px;min-height:0"> Vindo de produto grosso (3 mm ou mais), pode entrar direto em qualquer micro</label>
       <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cVazio" style="width:20px;height:20px;min-height:0"> Turno vazio na planilha = linha trabalhando (desmarcado = parada)</label>
@@ -358,6 +367,7 @@ var CFG_PADRAO = {
   microLinha: 'L4',          // micro só roda nesta linha
   microEscada: [2, 1.3],     // degraus que não podem ser pulados na descida (2 -> 1.3 direto é permitido; editável)
   microEntradaLivre: false,  // true = vindo de produto grosso, pode entrar direto em qualquer micro
+  replanejar: true,          // o que não foi feito nos dias passados entra no começo da fila de hoje
   tempoTrocaMatriz: 60,      // min de parada quando muda o mm na linha (troca de matriz)
   usarDisponibilidade: false, // fator de disponibilidade por linha (testado: piora L1/L2/L4; desligado)
   minHistorico: 3          // nº mínimo de turnos para confiar na taxa histórica
@@ -673,6 +683,7 @@ function conflitos(ints, cfg){
     c.cap = cfg.cap[c.recurso];
     c.excesso = c.pico - c.cap;
   });
+  lista.forEach(function(c){ c.porAtraso = c.itens.some(function(x){return x.transbordo;}); });
   lista = lista.filter(function(c){return c.min>=10;});   // ignora sobreposições de minutos (arredondamento)
   lista.sort(function(p,q){return p.a-q.a;});
   return lista;
@@ -899,9 +910,23 @@ function tempoTroca(cfg, linha, de, para){
   return {min:cfg.tempoTrocaMatriz, fonte:'valor padrão'};
 }
 
+// Dia a partir do qual a semana é replanejada: hoje (se a semana tem hoje) ou o 1º dia sem realizado
+// depois de dias com realizado. 0 = semana futura (nada a replanejar). nd = semana encerrada.
+function diaCorte(sem, cfg){
+  cfg=cfg||CFG_PADRAO; var nd=sem.dias.length;
+  if(cfg.replanejar===false) return 0;
+  if(cfg.hojeDD){ for(var i=0;i<nd;i++) if(sem.dias[i].dd===cfg.hojeDD) return i; }
+  var nf=naoFeito(sem,cfg), ult=-1;
+  nf.diasComReal.forEach(function(b,i){ if(b) ult=i; });
+  if(ult<0) return 0;
+  // dia com realizado ainda em lançamento conta como "hoje"
+  var aberto=nf.linhas.some(function(x){return x.di===ult && x.status==='aberto';});
+  return aberto ? ult : ult+1;
+}
 function intervalosReal(sem, grade, H, cfg){
   cfg=cfg||CFG_PADRAO;
   var out=[], resumo={};
+  var corte = diaCorte(sem,cfg), nf = corte>0 ? naoFeito(sem,cfg,corte) : null;
   var fimSemana = sem.dias.length*1440 - 180;
   ORDEM_LINHAS.forEach(function(id){
     var L=sem.linhas[id]; if(!L||!grade[id]) return;
@@ -916,6 +941,7 @@ function intervalosReal(sem, grade, H, cfg){
     // vazio = parado (padrão) ou usável se cfg.turnoVazioTrabalha
     var jan=[];
     slots.forEach(function(sl){
+      if(sl.di<corte) return;                              // dia encerrado: o que faltou vem pela fila (transbordo)
       var temPeixe = sl.pc.itens.some(function(i){return !i.pet;});
       var soEvento = !sl.pc.itens.length && sl.pc.eventos.length;
       var petTurno = sl.pc.itens.length && !temPeixe;
@@ -924,16 +950,36 @@ function intervalosReal(sem, grade, H, cfg){
         out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:sl.a, b:sl.b, tipo:ev.tipo, prod:ev.txt, ton:null, evento:true, k:'e'});
         return;
       }
-      if(temPeixe || (cfg.turnoVazioTrabalha && !sl.pc.itens.length)) jan.push({a:sl.a, b:sl.b});
+      if(temPeixe || (cfg.turnoVazioTrabalha && !sl.pc.itens.length)) jan.push({a:sl.a, b:sl.b, di:sl.di, ti:sl.ti});
     });
     // fila de itens na ordem programada
     var fila=[];
+    if(nf){
+      var ultT=L.turnos.length-1, tU=L.turnos[ultT];
+      nf.linhas.filter(function(x){ return x.linha===id && x.di<corte && (x.status==='nao'||x.status==='parcial') && x.aindaFaltaT>0.5; })
+        .sort(function(a,b){return a.di-b.di;}).forEach(function(x,i){
+          var tipo = x.unid==='SC'?'SACARIA':x.unid==='BAG'?'BAG':'GRANEL';
+          fila.push({carregado:true, k:'c'+i, it:{prod:x.prod, ton:x.aindaFaltaT, qtd:tonParaUnid(x.aindaFaltaT,x.unid,cfg), unid:x.unid==='TON'?'TON':x.unid, tipo:tipo, pet:false},
+                     sl:{di:x.di, ti:ultT, t:tU, a:x.di*1440+tU.a, b:x.di*1440+tU.b, pc:{silos:[], grupoSilo:null}}});
+        });
+    }
+    var jaFeitoHoje={};   // realizado do dia de corte (em lançamento) por produto, descontado do programado de hoje
+    if(nf) nf.linhas.filter(function(x){return x.linha===id && x.di===corte;}).forEach(function(x){ jaFeitoHoje[x.prod]=x.realT; });
     slots.forEach(function(sl){
+      if(sl.di<corte) return;
       if(!sl.pc.itens.some(function(i){return !i.pet;})) return;
       var loc=[];   // mantém a ordem escrita na célula (ex.: produção e depois limpeza)
       sl.pc.eventos.filter(function(e){return e.tipo==='PARADA';}).forEach(function(e){
         loc.push({evento:true, horas:horasEvento(e.txt), txt:e.txt, sl:sl, o:e.o||0}); });
-      sl.pc.itens.forEach(function(it,k){ if(!it.pet) loc.push({it:it, k:k, sl:sl, o:it.o||0}); });
+      sl.pc.itens.forEach(function(it,k){
+        if(it.pet) return;
+        if(sl.di===corte && jaFeitoHoje[it.prod]>0 && it.ton>0){
+          var u=Math.min(jaFeitoHoje[it.prod], it.ton); jaFeitoHoje[it.prod]-=u;
+          if(it.ton-u<0.3) return;
+          it=Object.assign({}, it, {ton:it.ton-u, qtd:it.qtd!=null?it.qtd*(it.ton-u)/it.ton:null, descontado:u});
+        }
+        loc.push({it:it, k:k, sl:sl, o:it.o||0});
+      });
       loc.sort(function(x,y){return x.o-y.o;}).forEach(function(f){ fila.push(f); });
     });
     var ji=0, cur = jan.length? jan[0].a : 0, totProg=0, totHoras=0, naoCabeT=0, atrasoMax=0, ultimoFim=null;
@@ -944,7 +990,7 @@ function intervalosReal(sem, grade, H, cfg){
         if(cur<jan[ji].a) cur=jan[ji].a;
         if(cur>=jan[ji].b){ ji++; continue; }
         var d=Math.min(min, jan[ji].b-cur);
-        segs.push([cur, cur+d]); cur+=d; min-=d;
+        segs.push([cur, cur+d, jan[ji].di, jan[ji].ti]); cur+=d; min-=d;
         if(cur>=jan[ji].b) ji++;
       }
       return {segs:segs, sobra:min};
@@ -953,7 +999,7 @@ function intervalosReal(sem, grade, H, cfg){
       var sl=f.sl;
       if(f.evento){
         var r0=consumir(f.horas*60);
-        r0.segs.forEach(function(sg){ out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:Math.round(sg[0]), b:Math.round(sg[1]), tipo:'PARADA', prod:f.txt, ton:null, evento:true, k:'p'}); });
+        r0.segs.forEach(function(sg){ out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:Math.round(sg[0]), b:Math.round(sg[1]), tipo:'PARADA', prod:f.txt, ton:null, evento:true, k:'p', rdi:sg[2], rti:sg[3]}); });
         return;
       }
       var it=f.it, tx=taxaItem(H, it.prod, id, sl.t.meta, sl.t.horas, cfg);
@@ -966,7 +1012,7 @@ function intervalosReal(sem, grade, H, cfg){
       if(tt && tt.min>0){
         var rt=consumir(tt.min);
         rt.segs.forEach(function(sg){ out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:Math.round(sg[0]), b:Math.round(sg[1]), tipo:'PARADA',
-          prod:'Troca de matriz '+ultDiam+' → '+dm+' mm', ton:null, evento:true, setup:true, de:ultDiam, para:dm, minSetup:tt.min, fonteSetup:tt.fonte, k:'s'}); });
+          prod:'Troca de matriz '+ultDiam+' → '+dm+' mm', ton:null, evento:true, setup:true, de:ultDiam, para:dm, minSetup:tt.min, fonteSetup:tt.fonte, k:'s', rdi:sg[2], rti:sg[3]}); });
         nTrocas++; horasTroca+=tt.min/60; totHoras+=tt.min/60;
       }
       if(dm) ultDiam=dm;
@@ -982,17 +1028,19 @@ function intervalosReal(sem, grade, H, cfg){
         out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:Math.round(sg[0]), b:Math.round(sg[1]), tipo:tipo, prod:it.prod, qtd:it.qtd, unid:it.unid,
           ton:it.ton, grupo: tipo==='GRANEL' ? (sl.pc.grupoSilo||null) : null, siloInformado: tipo==='GRANEL' && !!sl.pc.grupoSilo, silos:sl.pc.silos,
           meta:sl.t.meta, horasTurno:sl.t.horas, k:f.k+'.'+si, th:tx.th, fonteTaxa:tx.fonte, horasItem:min/60, atraso:atraso, naoCabe:tonNaoCabe,
-          progA:sl.a, progB:sl.b, parte: r.segs.length>1 ? (si+1)+'/'+r.segs.length : ''});
+          progA:sl.a, progB:sl.b, parte: r.segs.length>1 ? (si+1)+'/'+r.segs.length : '',
+          rdi:sg[2], rti:sg[3], tonSeg: it.ton>0 ? it.ton*(sg[1]-sg[0])/min : null,
+          carregado:!!f.carregado, transbordo: !!f.carregado || sg[2]!==sl.di || sg[3]!==sl.ti, descontado:it.descontado||0});
       });
       if(!r.segs.length) out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:fimSemana, b:fimSemana, tipo:tipo, prod:it.prod, qtd:it.qtd, unid:it.unid, ton:it.ton,
-          k:f.k+'.x', th:tx.th, fonteTaxa:tx.fonte, horasItem:min/60, naoCabe:tonNaoCabe, foraSemana:true});
+          k:f.k+'.x', th:tx.th, fonteTaxa:tx.fonte, horasItem:min/60, naoCabe:tonNaoCabe, foraSemana:true, carregado:!!f.carregado, transbordo:true});
       ultimoFim = fim;
     });
     var horasJan = jan.reduce(function(s,j){return s+(j.b-j.a)/60;},0);
     resumo[id] = { trocasMatriz:nTrocas, horasTroca:horasTroca, tonProg:totProg, horasNecessarias:totHoras, horasDisponiveis:horasJan, naoCabeT:naoCabeT, atrasoMaxH:atrasoMax/60, fim:ultimoFim };
   });
   var res = out.filter(function(x){return x.b>x.a || x.evento || x.foraSemana;});
-  res.resumo = resumo;
+  res.resumo = resumo; res.corte = corte;
   return res;
 }
 
@@ -1111,7 +1159,23 @@ function avaliar(sem, grade, H, cfg){
       msg: m.tipo==='LINHA' ? m.prod+': micro só roda na '+NOME_LINHA[cfg.microLinha]+'.'
         : m.prod+' ('+m.d+' mm) vem direto de '+m.ant.prod+' ('+m.ant.d+' mm): pula '+m.falta.join(' / ')+' mm. Na descida a moagem não pode pular degrau.'});
   });
-  return { ints:ints, resumo:resumo, micro:micro, conflitos:cf, custoConf:custoConflitos(cf), setups:st, alertas:alertas,
+  var transb=[];   // o que foi programado num dia e vai rodar depois (ou não cabe)
+  if(real){
+    var agg={};
+    ints.forEach(function(x){
+      if(x.evento || !x.transbordo || x.carregado) return;
+      var rd = x.foraSemana ? sem.dias.length : x.rdi; if(rd<=x.di && !x.foraSemana) return;   // adiantado não é transbordo
+      var k=x.linha+'|'+x.di+'|'+x.prod+'|'+rd; var g=agg[k]=agg[k]||{linha:x.linha, di:x.di, ti:x.ti, prod:x.prod, unid:x.unid, paraDi:rd, ton:0};
+      g.ton += x.foraSemana ? (x.naoCabe||0) : (x.tonSeg||0);
+    });
+    transb=Object.keys(agg).map(function(k){return agg[k];}).filter(function(g){return g.ton>0.5;});
+    // pendências de dias encerrados que entraram na fila
+    var carr={};
+    ints.forEach(function(x){ if(!x.carregado||x.evento) return; var k=x.linha+'|'+x.prod+'|'+x.di; var g=carr[k]=carr[k]||{linha:x.linha, di:x.di, prod:x.prod, unid:x.unid, ton:0, rdi:null, foraSemana:false};
+      g.ton += x.foraSemana ? 0 : (x.tonSeg||0); if(x.foraSemana) g.foraSemana=true; if(g.rdi==null && x.rdi!=null) g.rdi=x.rdi; });
+    var carregados=Object.keys(carr).map(function(k){return carr[k];});
+  }
+  return { corte: ints.corte||0, transbordos:transb, carregados:carregados||[], ints:ints, resumo:resumo, micro:micro, conflitos:cf, custoConf:custoConflitos(cf), setups:st, alertas:alertas,
            custo: custoConflitos(cf) + st.custo };
 }
 
@@ -1316,8 +1380,8 @@ function unidadePrincipal(itens){
   var c={}; itens.forEach(function(i){ if(i.unid) c[i.unid]=(c[i.unid]||0)+(i.ton||0); });
   var u=null,m=-1; Object.keys(c).forEach(function(k){ if(c[k]>m){m=c[k];u=k;} }); return u||'TON';
 }
-function naoFeito(sem, cfg){
-  cfg=cfg||CFG_PADRAO;
+function naoFeito(sem, cfg, fechadoAte){
+  cfg=cfg||CFG_PADRAO; fechadoAte=fechadoAte||0;   // dias < fechadoAte = encerrados (realizado não lançado conta como não feito)
   var nd=sem.dias.length, diasComReal=[];
   for(var di=0;di<nd;di++){
     var tem=false;
@@ -1348,7 +1412,8 @@ function naoFeito(sem, cfg){
       });
     }
     // turnos com programação e sem realizado lançado (dia ainda sendo apontado)
-    var semLanc=[]; for(var d6=0; d6<nd; d6++){ var n=0; L.turnos.forEach(function(t){ if(parseCelula(t.prog[d6],cfg).itens.length && !String(t.real[d6]||'').trim()) n++; }); semLanc.push(n); }
+    var semLanc=[]; for(var d6=0; d6<nd; d6++){ var n=0; L.turnos.forEach(function(t){ if(parseCelula(t.prog[d6],cfg).itens.length && !String(t.real[d6]||'').trim()) n++; }); semLanc.push(d6<fechadoAte?0:n); }
+    var semLancOrig=[]; for(var d8=0; d8<nd; d8++){ var n2=0; L.turnos.forEach(function(t){ if(parseCelula(t.prog[d8],cfg).itens.length && !String(t.real[d8]||'').trim()) n2++; }); semLancOrig.push(n2); }
     // Saldo em fila por produto: falta mais antiga é coberta primeiro; cada tonelada de sobra
     // (realizado acima do programado do dia) é usada uma única vez — antes (adiantado) ou depois (recuperado).
     var res={};   // di|prod -> linha de resultado
@@ -1362,7 +1427,8 @@ function naoFeito(sem, cfg){
           var falta=Math.max(pt-rt,0);
           var st = falta<=pt*0.05 ? 'feito' : (semLanc[d3] ? 'aberto' : (rt>0 ? 'parcial' : 'nao'));
           var row={linha:l, di:d3, prod:p, unid:unidadePrincipal(prog[d3][p].itens), progT:pt, realT:rt, faltaT:falta, pct:rt/pt,
-                   antes:[], depois:[], recuperadoT:0, aindaFaltaT:0, alias:real[d3][p]&&real[d3][p].alias||null, turnosSemLanc:semLanc[d3], status:st};
+                   antes:[], depois:[], recuperadoT:0, aindaFaltaT:0, alias:real[d3][p]&&real[d3][p].alias||null, turnosSemLanc:semLanc[d3], status:st,
+                   naoLancado: d3<fechadoAte ? semLancOrig[d3] : 0};
           res[d3+'|'+p]=row;
           if(falta>0.05 && st!=='aberto' && st!=='feito'){
             var resto=falta;
@@ -1398,7 +1464,7 @@ function tonParaUnid(ton, unid, cfg){ cfg=cfg||CFG_PADRAO; return unid==='SC'? t
 var API = { CFG_PADRAO:CFG_PADRAO, ORDEM_LINHAS:ORDEM_LINHAS, NOME_LINHA:NOME_LINHA, NOME_RECURSO:NOME_RECURSO,
   parseCelula:parseCelula, parseAba:parseAba, parseWorkbook:parseWorkbook, gradeDaSemana:gradeDaSemana,
   intervalos:intervalos, conflitos:conflitos, avaliar:avaliar, historico:historico, rankingLinhas:rankingLinhas,
-  melhorLinha:melhorLinha, calcularTemposTroca:calcularTemposTroca, tempoTroca:tempoTroca, mmDaDescricao:mmDaDescricao, agruparMatriz:agruparMatriz, naoFeito:naoFeito, tonParaUnid:tonParaUnid, regraMicro:regraMicro, ordenarMicro:ordenarMicro, ehMicro:ehMicro, sugerirMaquina:sugerirMaquina, perfilMaquinas:perfilMaquinas, pontuar:pontuar, taxaItem:taxaItem, intervalosReal:intervalosReal, pct:pct, semanasHistorico:semanasHistorico, sugerir:sugerir, recurso:recurso, diametro:diametro, normProduto:normProduto, fmt:fmt, setups:setups };
+  melhorLinha:melhorLinha, diaCorte:diaCorte, calcularTemposTroca:calcularTemposTroca, tempoTroca:tempoTroca, mmDaDescricao:mmDaDescricao, agruparMatriz:agruparMatriz, naoFeito:naoFeito, tonParaUnid:tonParaUnid, regraMicro:regraMicro, ordenarMicro:ordenarMicro, ehMicro:ehMicro, sugerirMaquina:sugerirMaquina, perfilMaquinas:perfilMaquinas, pontuar:pontuar, taxaItem:taxaItem, intervalosReal:intervalosReal, pct:pct, semanasHistorico:semanasHistorico, sugerir:sugerir, recurso:recurso, diametro:diametro, normProduto:normProduto, fmt:fmt, setups:setups };
 if(typeof module!=='undefined' && module.exports) module.exports=API; else root.PROG=API;
 })(typeof window!=='undefined'?window:this);
 </script>
@@ -1430,7 +1496,9 @@ function abrirSemana(i){
   G('tit').textContent='Programação '+SEM.nome.trim()+': conflitos e sugestões';
   analisar(true); montarGrade();
 }
+var hojeDD=(()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');})();
 function analisar(recalcSug){
+  CFG.hojeDD=hojeDD;
   AV=P.avaliar(SEM,GRADE,H,CFG);
   SUG=P.sugerir(SEM,GRADE,H,CFG,8);
   naoFeitoUI(); kpis(); quadro(); gantt(); capacidade(); listas(); setupUI(); agruparUI(); porMaquina(); marcarGrade(); melhorMaquina(); modoUI();
@@ -1484,7 +1552,7 @@ G('maqRes').addEventListener('click',e=>{const b=e.target.closest('[data-apm]');
 
 // ================= QUADRO =================
 let FILTRO='', SEL=null;
-const hojeDD=(()=>{const d=new Date();return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0');})();
+
 function picoDia(r,di){
   const a0=di*1440-180, b0=di*1440+1260, its=AV.ints.filter(x=>P.recurso(x)===r&&x.b>a0&&x.a<b0);
   const ev=[]; its.forEach(x=>{ev.push([Math.max(a0,x.a),1,x.linha]);ev.push([Math.min(b0,x.b),-1,x.linha]);}); ev.sort((p,q)=>p[0]-q[0]||p[1]-q[1]);
@@ -1513,7 +1581,11 @@ function quadro(){
   DV.forEach(di=>{ const d=SEM.dias[di];
     const rs=['SACARIA','BAG','GRANEL_A','GRANEL_B'].map(r=>{const p=picoDia(r,di),c=CFG.cap[r];const nm={SACARIA:'Sac',BAG:'Bag',GRANEL_A:'S1–7',GRANEL_B:'S8–11'}[r];
       return p?'<span class="'+(p>c?'x':'')+'" title="'+esc(P.NOME_RECURSO[r])+': pico '+p+' de '+c+'">'+nm+' '+p+'/'+c+'</span>':'';}).join('');
-    h+='<div class="hd'+(d.dd===hojeDD?' hoje':'')+'"><b>'+esc(diaNome(di))+(d.dd===hojeDD?' · hoje':'')+'</b><div class="rs">'+rs+'</div></div>';
+    const enc=real&&AV.corte>di;
+    const sai=(AV.transbordos||[]).filter(x=>x.di===di);
+    const cheio=sai.length?'<span class="cheio" title="'+esc(sai.map(x=>P.NOME_LINHA[x.linha].split(' · ')[0]+' '+x.prod+' '+qtdU(x.ton,x.unid)+' → '+(x.paraDi>=SEM.dias.length?'fora da semana':diaNome(x.paraDi))).join('\n'))+'">⛔ Dia cheio · não vai fazer: '+
+      esc(sai.slice(0,3).map(x=>P.NOME_LINHA[x.linha].split(' · ')[0]+' '+x.prod+' '+qtdU(x.ton,x.unid)).join(' · '))+(sai.length>3?' +'+(sai.length-3):'')+'</span>':'';
+    h+='<div class="hd'+(d.dd===hojeDD?' hoje':'')+'"><b>'+esc(diaNome(di))+(d.dd===hojeDD?' · hoje':'')+(enc?'<span class="enc">encerrado</span>':'')+'</b><div class="rs">'+(enc?'':rs)+'</div>'+cheio+'</div>';
   });
   P.ORDEM_LINHAS.forEach(l=>{
     const L=SEM.linhas[l]; if(!L) return;
@@ -1533,15 +1605,27 @@ function quadro(){
         const bad=cf.has(k)||mic.has(k);
         const temAviso=bad||meta.has(k)||inf.atraso>60||inf.naoCabe>0.5;
         let chips='';
-        const sets={}; AV.ints.filter(x=>x.setup&&x.linha===l&&x.di===di&&x.ti===ti).forEach(x=>{sets[x.prod]=x;});
+        const chega={};
+        if(real) AV.ints.filter(x=>!x.evento&&x.linha===l&&x.rdi===di&&x.rti===ti&&(x.carregado||x.di<di||(x.di===di&&x.ti!==ti&&x.ti<ti))).forEach(x=>{
+          const kk=x.prod+'|'+x.di+'|'+x.ti+'|'+(x.carregado?1:0); const g=chega[kk]=chega[kk]||{x:x,ton:0}; g.ton+=x.tonSeg||0; });
+        const sets={}; AV.ints.filter(x=>x.setup&&x.linha===l&&(real?(x.rdi===di&&x.rti===ti):(x.di===di&&x.ti===ti))).forEach(x=>{sets[x.prod]=x;});
         Object.keys(sets).forEach(p=>{const x=sets[p]; chips+='<span class="ch SETUP" title="'+esc(x.fonteSetup||'')+'">⚙ '+esc(p)+' · '+P.fmt((x.minSetup||CFG.tempoTrocaMatriz)/60)+' h</span>';});
+        Object.values(chega).forEach(g=>{ if(g.ton<0.5) return; const x=g.x;
+          chips+='<span class="ch IN" title="Programado para '+esc(diaNome(x.di))+(x.carregado?' (não foi feito)':' '+esc(turnoNome(l,x.ti)))+'">↷ <b>'+esc(x.prod)+'</b> ~'+esc(qtdU(g.ton,x.unid==='TON'?'TON':x.unid))+' <small style="color:#c0392b">· '+(x.carregado?'não feito '+esc(diaNome(x.di).split(' ')[0]):'de '+esc(diaNome(x.di).split(' ')[0])+' '+esc(turnoNome(l,x.ti)))+'</small></span>'; });
         pc.eventos.forEach(e=>{chips+='<span class="ch '+(e.tipo==='PET'?'PET':'PARADA')+'">'+esc(e.txt)+'</span>';});
         pc.itens.forEach(it=>{const tipo=it.pet?'PET':it.tipo; const x=inf.lista.find(z=>z.prod===it.prod&&z.qtd===it.qtd);
           const dim=FILTRO&&FILTRO!=='ALERTA'&&tipo!==FILTRO;
           const nf=NF&&NF.diasComReal[di]&&NF.linhas.find(z=>z.linha===l&&z.di===di&&z.prod===it.prod);
           const rk=nf?(nf.status==='feito'?'✔':nf.status==='parcial'?'▼ '+P.pct(nf.pct):nf.status==='nao'?'✗ não feito':'⏳'):'';
+          let sai2='';
+          if(real && !(AV.corte>di)){ const segs=AV.ints.filter(z=>!z.evento&&z.linha===l&&z.di===di&&z.ti===ti&&z.prod===it.prod&&!z.carregado);
+            const fora=segs.filter(z=>z.foraSemana).reduce((s,z)=>s+(z.naoCabe||0),0);
+            const dep=segs.filter(z=>!z.foraSemana&&(z.rdi>di||(z.rdi===di&&z.rti>ti)));
+            const tDep=dep.reduce((s,z)=>s+(z.tonSeg||0),0);
+            if(tDep>0.5){ const ult=dep[dep.length-1]; sai2+='<span class="out">→ '+esc(qtdU(tDep,it.unid==='TON'?'TON':it.unid))+' vai p/ '+esc(diaNome(ult.rdi).split(' ')[0])+' '+esc(turnoNome(l,ult.rti))+'</span>'; }
+            if(fora>0.5) sai2+='<span class="out">✗ '+esc(qtdU(fora,it.unid==='TON'?'TON':it.unid))+' não cabe na semana</span>'; }
           chips+='<span class="ch '+(tipo==='?'?'q':tipo)+(dim?' dim':'')+'" title="'+(nf?'Realizado no dia: '+esc(qtdU(nf.realT,nf.unid))+' de '+esc(qtdU(nf.progT,nf.unid)):'')+'"><b>'+esc(it.prod)+'</b>'+(rk?'<span class="rk">'+rk+'</span>':'')+' '+(it.qtd!=null?esc(P.fmt(it.qtd))+' '+esc(it.unid==='TON'?'t':it.unid==='SC'?'sc':'bg'):'')+
-            (x&&x.th&&real?'<br><small>'+esc(P.fmt(x.th))+' t/h · '+esc(P.fmt(x.horasItem))+' h</small>':'')+'</span>';});
+            (x&&x.th&&real?'<br><small>'+esc(P.fmt(x.th))+' t/h · '+esc(P.fmt(x.horasItem))+' h</small>':'')+''+sai2+'</span>';});
         let bds='';
         if(cf.has(k)) bds+='<span class="bd c">⚠ conflito</span>';
         if(mic.has(k)) bds+='<span class="bd c">⚠ moagem</span>';
@@ -1549,12 +1633,14 @@ function quadro(){
         if(real&&inf.naoCabe>0.5) bds+='<span class="bd c">'+P.fmt(inf.naoCabe)+' t fora</span>';
         else if(real&&inf.atraso>60) bds+='<span class="bd w">⏱ +'+P.fmt(inf.atraso/60)+' h</span>';
         const gr=inf.lista.find(x=>x.tipo==='GRANEL'); if(gr) bds+='<span class="bd i">'+(gr.grupo==='B'?'S8–11':'S1–7')+(gr.grupoSugerido?'*':'')+'</span>';
+        const passado=real&&AV.corte>di;
         const carga=real?(t.horas?inf.horas/t.horas:0):(t.meta?inf.ton/t.meta:0);
         const lab=real?P.fmt(inf.horas)+' h de '+P.fmt(t.horas)+' h':P.fmt(inf.ton)+' t de '+P.fmt(t.meta)+' t';
         const dimCard=FILTRO==='ALERTA'&&!temAviso;
-        h+='<div class="cd'+(bad?' bad':'')+(SEL===k?' sel':'')+(mx?' mx':'')+'" draggable="true" data-k="'+k+'" style="'+(dimCard?'opacity:.25':'')+'">'+tp+chips+
+        h+='<div class="cd'+(bad?' bad':'')+(SEL===k?' sel':'')+(mx?' mx':'')+(passado?' passado':'')+'" draggable="true" data-k="'+k+'" style="'+(dimCard?'opacity:.25':'')+'">'+tp+chips+
+          (passado?'<div class="ft"><span>dia encerrado · o que faltou passou p/ '+esc(diaNome(AV.corte).split(' ')[0])+'</span></div>':
           '<div class="ld" title="Carga do turno"><i class="'+(carga>1.05?'c':carga>0.95?'w':'')+'" style="width:'+Math.min(100,carga*100)+'%"></i></div>'+
-          '<div class="ft"><span>'+lab+'</span><span>'+P.pct(carga)+'</span></div>'+(bds?'<div>'+bds+'</div>':'')+'</div>';
+          '<div class="ft"><span>'+lab+'</span><span>'+P.pct(carga)+'</span></div>'+(bds?'<div>'+bds+'</div>':''))+'</div>';
       });
       h+='</div>';
     });
@@ -1600,7 +1686,7 @@ G('qUndo').onclick=()=>G('bUndo').click();
 // ================= O QUE NÃO FOI FEITO =================
 let NF=null, NF_DIA=-1, NF_FEITOS=false;
 function un(u){return u==='SC'?'sc':u==='BAG'?'bg':'t';}
-function qtdU(ton,u){return P.fmt(P.tonParaUnid(ton,u,CFG))+' '+un(u);}
+function qtdU(ton,u){const v=P.tonParaUnid(ton,u,CFG); return (u==='SC'||u==='BAG'?Math.round(v).toLocaleString('pt-BR'):P.fmt(v))+' '+un(u);}
 function naoFeitoUI(){
   NF=P.naoFeito(SEM,CFG);
   const sec=G('secNF'); const dias=NF.diasComReal.map((b,i)=>b?i:-1).filter(i=>i>=0);
@@ -1702,6 +1788,52 @@ async function buscarSetups(){
   } finally { b.disabled=false; }
 }
 G('bSetup').addEventListener('click',buscarSetups);
+
+// ================= PLANILHA COMPARTILHADA (Firebase do sistema) =================
+// Quem abre a planilha grava a versão lida em programacao_semanal/atual; quem atualiza a página carrega a mesma.
+// Os dados vão como texto JSON (nomes de produto têm ponto, que o Firebase não aceita como chave).
+let COMP=null;
+function fmtQuando(iso){ const d=new Date(iso); return d.toLocaleDateString('pt-BR')+' às '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}); }
+function semanaInicial(){
+  const vis=SEMANAS.map((s,i)=>i).filter(i=>!SEMANAS[i].oculto);
+  const hj=vis.filter(i=>SEMANAS[i].dias.some(d=>d.dd===hojeDD));
+  return hj.length?hj[hj.length-1]:vis[vis.length-1];
+}
+async function salvarCompartilhado(arquivo){
+  try{
+    const vis=SEMANAS.filter(s=>!s.oculto).slice(-8);
+    const meta={em:new Date().toISOString(), por:CFG.usuario||'', arquivo:arquivo||'', dados:JSON.stringify({semanas:vis, H})};
+    const r=await fetch(FB+'programacao_semanal/atual.json',{method:'PUT',body:JSON.stringify(meta)});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    COMP={em:meta.em, por:meta.por, arquivo:meta.arquivo};
+    G('st').textContent='✓ Compartilhada: quem atualizar a página vê esta planilha.';
+  }catch(e){ G('st').textContent='Planilha lida só neste navegador (não foi possível compartilhar: '+e.message+').'; }
+}
+async function lerCompartilhado(){
+  try{
+    const ctl=new AbortController(); const tm=setTimeout(()=>ctl.abort(),8000);
+    const r=await fetch(FB+'programacao_semanal/atual.json',{signal:ctl.signal,cache:'no-store'}); clearTimeout(tm);
+    if(!r.ok) return null; const v=await r.json(); if(!v||!v.dados) return null; return v;
+  }catch(e){ return null; }
+}
+function aplicarCompartilhado(v){
+  const d=JSON.parse(v.dados); if(!d.semanas||!d.semanas.length) return;
+  SEMANAS=d.semanas; H=d.H; WB=null; COMP={em:v.em, por:v.por, arquivo:v.arquivo};
+  FONTE=(v.arquivo||'Planilha')+' · enviada por '+(v.por||'PCP')+' em '+fmtQuando(v.em);
+  document.body.classList.remove('vazio'); popSemanas(); const i=semanaInicial(); G('semSel').value=i; abrirSemana(i);
+  G('novaBar').style.display='none';
+}
+let NOVA=null;
+G('novaOk').onclick=()=>{ if(!NOVA) return; if(HIST.length && !confirmar('Você tem alterações na grade que não foram salvas. Carregar a planilha nova mesmo assim?')) return; aplicarCompartilhado(NOVA); NOVA=null; };
+function confirmar(msg){ try{ return window.confirm(msg); }catch(e){ return true; } }
+(async()=>{
+  const v=await lerCompartilhado(); if(!v) return;
+  const embutida=D.geradoEm?new Date(D.geradoEm):null;
+  if(!SEMANAS.length || !embutida || new Date(v.em)>embutida) aplicarCompartilhado(v);
+  // de 2 em 2 minutos: avisa se o PCP enviou uma planilha mais nova
+  setInterval(async()=>{ const n=await lerCompartilhado(); if(n && (!COMP || new Date(n.em)>new Date(COMP.em))){ NOVA=n; G('novaTxt').textContent='📄 Nova planilha enviada por '+(n.por||'PCP')+' em '+fmtQuando(n.em)+'.'; G('novaBar').style.display=''; } },120000);
+})();
+
 G('setRes').addEventListener('click',e=>{ if(e.target.id==='setLimpa'){ e.preventDefault(); delete CFG.setupTabela; salvaCfg(); analisar(); setupUI('Voltou ao valor padrão.'); } });
 
 
@@ -1791,7 +1923,7 @@ function modoUI(){
   G('mReal').setAttribute('aria-pressed',r); G('mTurno').setAttribute('aria-pressed',!r);
   G('capBox').style.display=r?'':'none';
   G('ganttTxt').textContent=r?'Cada barra é um item na ordem programada, com a duração pelo ritmo histórico da máquina; o que passa do turno continua no próximo turno trabalhado (borda amarela = sai mais de 1 h depois do turno programado).':'Cada barra é um item programado, em ordem, dentro do turno (duração proporcional às toneladas).'; G('legLate').style.display=r?'':'none';
-  G('modoTxt').textContent=r?'Ritmo real: cada item dura toneladas ÷ t/h que aquele produto fez naquela máquina (mediana dos turnos com um só produto realizado). O que não termina no turno empurra o resto da linha.'
+  G('modoTxt').textContent=r?'Ritmo real: cada item dura toneladas ÷ t/h que aquele produto fez naquela máquina. O que não termina no turno empurra o resto da linha.'+(AV.corte>0&&AV.corte<SEM.dias.length?' Replanejado a partir de '+diaNome(AV.corte)+': o que não foi feito antes entrou no começo da fila de cada linha.':'')
     :'Encaixe no turno: assume que o programado cabe no turno e divide o tempo proporcional às toneladas.';
 }
 function capacidade(){
@@ -1807,6 +1939,11 @@ function salvaCfg(){ try{localStorage.setItem('progCfg',JSON.stringify(CFG));}ca
 G('mReal').onclick=()=>{CFG.modo='real'; salvaCfg(); analisar();};
 G('mTurno').onclick=()=>{CFG.modo='turno'; salvaCfg(); analisar();};
 G('cVazio').checked=!!CFG.turnoVazioTrabalha;
+G('cUsuario').value=CFG.usuario||'';
+G('cUsuario').addEventListener('change',e=>{CFG.usuario=e.target.value.trim().slice(0,40); salvaCfg();});
+if(CFG.replanejar==null) CFG.replanejar=true;
+G('cReplan').checked=CFG.replanejar!==false;
+G('cReplan').addEventListener('change',e=>{CFG.replanejar=e.target.checked; salvaCfg(); analisar();});
 if(CFG.tempoTrocaMatriz==null) CFG.tempoTrocaMatriz=60;
 G('cTroca').value=CFG.tempoTrocaMatriz;
 G('cTroca').addEventListener('change',e=>{const v=parseFloat(e.target.value); if(!(v>=0)){e.target.value=CFG.tempoTrocaMatriz;return;} CFG.tempoTrocaMatriz=v; salvaCfg(); analisar();});
@@ -1884,13 +2021,14 @@ ganttEl.addEventListener('mousemove',e=>{
 ganttEl.addEventListener('mouseleave',()=>tip.style.display='none');
 new ResizeObserver(()=>{ if(SEM) gantt(); }).observe(ganttEl);
 
-function itemTxt(x){return esc(P.NOME_LINHA[x.linha].split(' · ')[0])+' '+esc(x.prod)+(x.qtd!=null?' '+esc(P.fmt(x.qtd))+' '+esc(x.unid.toLowerCase()):'');}
+function itemTxt(x){return esc(P.NOME_LINHA[x.linha].split(' · ')[0])+' '+esc(x.prod)+(x.qtd!=null?' '+esc(P.fmt(x.qtd))+' '+esc(x.unid.toLowerCase()):'')+
+  (x.transbordo?' <b style="color:#c0392b">(programado '+esc(diaNome(x.di).split(' ')[0])+(x.carregado?', não feito':' '+esc(turnoNome(x.linha,x.ti)))+')</b>':'');}
 function listas(){
   let h='';
   if(!AV.conflitos.length) h='<div class="item"><div class="h"><span class="tag t-good">✓ Sem conflito de recurso</span>A semana respeita os limites de sacaria, bag e granel.</div><div class="m">O granel sem silo escrito foi distribuído entre S1–S7 e S8–S11; confira a coluna ao lado.</div></div>';
   AV.conflitos.forEach(c=>{
     const ls=[...new Set(c.itens.map(x=>x.linha))];
-    h+='<div class="item"><div class="h"><span class="tag t-crit">⚠ '+esc(P.NOME_RECURSO[c.recurso])+'</span>'+c.pico+' linhas para limite '+c.cap+' · '+esc(tempo(c.a))+' → '+esc(tempo(c.b))+' ('+P.fmt(c.min/60)+' h)</div><div class="m">'+
+    h+='<div class="item"><div class="h"><span class="tag t-crit">⚠ '+esc(P.NOME_RECURSO[c.recurso])+'</span>'+(c.porAtraso?'<span class="tag t-warn">↷ causado por atraso</span>':'')+c.pico+' linhas para limite '+c.cap+' · '+esc(tempo(c.a))+' → '+esc(tempo(c.b))+' ('+P.fmt(c.min/60)+' h)</div><div class="m">'+
       c.itens.map(itemTxt).join(' · ')+'</div></div>';
   });
   const mic=AV.micro||[];
@@ -1932,6 +2070,12 @@ function listas(){
   G('sug').innerHTML=s;
   // silos e alertas
   let a='';
+  if(CFG.modo==='real' && ((AV.transbordos||[]).length || (AV.carregados||[]).length)){
+    a+='<div class="h" style="font-weight:600;margin:4px 0">↷ Passa para o dia seguinte (pelo ritmo real)</div>';
+    if(AV.carregados.length) a+='<div class="m" style="margin-bottom:6px">Não feito nos dias encerrados e colocado no começo da fila: '+AV.carregados.map(x=>'<b>'+esc(P.NOME_LINHA[x.linha].split(' · ')[0])+' '+esc(x.prod)+'</b> '+esc(qtdU(x.ton,x.unid))+' (de '+esc(diaNome(x.di).split(' ')[0])+')').join(' · ')+'</div>';
+    a+='<table class="stack"><thead><tr><th>Programado</th><th>Linha</th><th>Produto</th><th class="n">Quanto</th><th>Vai rodar</th></tr></thead><tbody>'+
+      AV.transbordos.slice().sort((p,q)=>p.di-q.di||(p.linha<q.linha?-1:1)).map(x=>'<tr><td>'+esc(diaNome(x.di))+'</td><td>'+esc(P.NOME_LINHA[x.linha].split(' · ')[0])+'</td><td>'+esc(x.prod)+'</td><td class="n">'+esc(qtdU(x.ton,x.unid))+'</td><td>'+(x.paraDi>=SEM.dias.length?'<b style="color:#c0392b">não cabe na semana</b>':esc(diaNome(x.paraDi)))+'</td></tr>').join('')+'</tbody></table>';
+  }
   const gran={}; AV.ints.filter(x=>x.tipo==='GRANEL').forEach(x=>{const k=x.linha+'|'+x.di+'|'+x.ti; gran[k]=gran[k]||x;});
   const sug=Object.values(gran).filter(x=>x.grupoSugerido).sort((p,q)=>p.a-q.a);
   if(sug.length){
@@ -2048,15 +2192,16 @@ G('arq').addEventListener('change',async e=>{
     const buf=await f.arrayBuffer(); WB=XLSX.read(buf,{type:'array'});
     const s=P.parseWorkbook(XLSX,WB,CFG); if(!s.length) throw new Error('Nenhuma aba no formato PROGRAMADO/REALIZADO');
     SEMANAS=s; H=P.historico(SEMANAS,CFG); FONTE=f.name; popSemanas();
-    const vis=SEMANAS.map((x,i)=>i).filter(i=>!SEMANAS[i].oculto); const ult=vis[vis.length-1]; G('semSel').value=ult; abrirSemana(ult);
-    G('st').textContent=s.length+' abas lidas.';
+    const ult=semanaInicial(); G('semSel').value=ult; abrirSemana(ult);
+    G('st').textContent=s.length+' abas lidas · compartilhando…';
+    salvarCompartilhado(f.name);
   }catch(err){ G('st').textContent='Não consegui ler: '+err.message; }
   e.target.value='';
 });
 G('semSel').addEventListener('change',e=>abrirSemana(+e.target.value));
 
 popSemanas();
-if(SEMANAS.length){ const iniI=SEMANAS.length-1; G('semSel').value=iniI; abrirSemana(iniI); }
+if(SEMANAS.length){ const iniI=semanaInicial(); G('semSel').value=iniI; abrirSemana(iniI); }
 else {
   document.body.classList.add('vazio');
   G('tit').textContent='Programação da semana';
