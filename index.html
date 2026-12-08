@@ -235,6 +235,7 @@ tr:hover td{background:rgba(2,79,43,.03)}
     <select id="ftp" style="width:auto" onchange="renderOPs()"><option value="">Todos tipos</option><option>KG</option><option>SC</option><option>BG</option></select>
     <input type="date" id="fdt" style="width:auto" onchange="renderOPs()">
     <input type="text" id="flote" style="width:auto;max-width:200px" placeholder="Buscar lote ou OP..." title="Busca pelo número do lote ou da OP" oninput="renderOPs()">
+    <button class="btn bsm" style="background:#eef2ea;color:#3a5a2a;border:1px solid #c9d6bf" onclick="opsCarregarHistoricoCompleto()" title="A tela carrega só as OPs dos últimos 60 dias + as abertas. Use para buscar OP antiga.">📚 Histórico completo</button>
   </div>
   <div class="card" style="padding:0"><div class="tw"><table>
     <thead><tr><th>OP</th><th>Codigo</th><th>Produto</th><th>Lote</th><th>Linha</th><th>Tipo</th><th>Prog.</th><th>Real. (bom)</th><th>Perda</th><th>Total Proc.</th><th>%</th><th>Status</th><th>Acoes</th></tr></thead>
@@ -1744,15 +1745,9 @@ function go(s,btn){
     else if(s==='geral'){ if(!G('ger-fdti').value){ G('ger-fdti').value=hoje(); G('ger-fdtf').value=hoje(); } renderApontamentosGerais(); }
   }
   var needsOPS = (s==='dashboard'||s==='ops'||s==='fila'||s==='fila-op'||s==='operador'||s==='exportar'||s==='envase'||s==='programacao');
-  if(needsOPS && OPS.length===0){
+  if(needsOPS && !OPS_CARREGADO){
     ld(true,'Carregando...');
-    DB.ref('ops').once('value').then(function(snap){
-      ld(false);
-      OPS=[];
-      if(snap.exists()) snap.forEach(function(c){ var v=c.val(); v.fbKey=c.key; OPS.push(v); });
-      OPS.sort(function(a,b){return (b.criadoEm||'')>(a.criadoEm||'')?1:-1;});
-      renderTela();
-    }).catch(function(e){ ld(false); toast('Erro: '+e.message,'err'); });
+    OPS_RENDER_PEND=renderTela;      // o listener de OPs chama renderTela() quando chegar (não baixa 'ops' inteiro)
   } else {
     renderTela();
   }
@@ -1870,39 +1865,11 @@ function iniciarApp(){
     popProdSel();
   });
 
-  // Listener principal de OPs — atualiza OPS e re-renderiza tela ativa
-  DB.ref('ops').on('value', function(snap){
-    OPS=[];
-    if(snap.exists()){
-      snap.forEach(function(c){
-        var v=c.val(); v.fbKey=c.key; OPS.push(v);
-      });
-    }
-    // Ordena por data de criacao
-    OPS.sort(function(a,b){return (b.criadoEm||'')>(a.criadoEm||'')?1:-1;});
-
-    autoAvancarOPsAtrasadas();
-    ld(false);
-    try{renderAlertaDuplicadas();}catch(e){}
-
-    // Re-renderiza tela ativa
-    var ativas=document.querySelectorAll('.scr.on');
-    if(ativas.length){
-      var id=ativas[0].id;
-      if(id==='scr-dashboard') renderDash();
-      else if(id==='scr-ops') renderOPs();
-      else if(id==='scr-fila') renderFila();
-      else if(id==='scr-fila-op') renderFilaOp();
-      else if(id==='scr-operador') renderOpCards();
-      else if(id==='scr-exportar'){ popOPSel(); if(G('exp-dt')&&!G('exp-dt').value) G('exp-dt').value=hoje(); }
-      else if(id==='scr-envase'){ renderEnvaseFila(); renderEnvaseOPs(); }
-      else if(id==='scr-programacao'){ renderProgramacao(); }
-    }
-  }, function(err){
-    ld(false);
-    toast('Erro Firebase: '+err.message,'err');
-  });
-
+  // Listener principal de OPs — atualiza OPS e re-renderiza tela ativa.
+  // ECONOMIA DE FIREBASE: antes escutava o nó 'ops' INTEIRO (~900 KB a cada vez que a tela abria/reconectava).
+  // Agora escuta só (a) OPs com data nos últimos OPS_JANELA_DIAS dias e (b) OPs ainda abertas (qualquer data).
+  // Datas mais antigas são buscadas sob demanda (filtros de data / botão "histórico completo").
+  opsIniciarListeners();
   // Listener de OPs concluidas NA EXTRUSAO — usado para alertar o ensaque
   // antes de finalizar uma OP que a extrusao ainda nao terminou
   DB.ref('extrusao_op_concluida').on('value', function(snap){
@@ -2864,6 +2831,85 @@ function atualizarHintQtdProg(){
 // A operação de escrita real usa update() com caminhos específicos
 // ("ops/{fbKey}/idBusca") — nunca toca em nenhum outro campo da OP, nunca
 // remove ou sobrescreve o objeto inteiro.
+
+// ===================== OPs: janela + abertas + histórico sob demanda =====================
+var OPS_JANELA_DIAS=60, OPS_SRC={janela:{},abertas:{},hist:{}}, OPS_JANELA_INI='', OPS_CARREGADO=false, OPS_RENDER_PEND=false, OPS_HIST_TUDO=false;
+function _dataMenos(dias){var d=new Date();d.setDate(d.getDate()-dias);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function opsReconstruir(){
+  var m={};
+  ['hist','janela','abertas'].forEach(function(src){var o=OPS_SRC[src];for(var k in o){if(o[k]){var v=Object.assign({},o[k]);v.fbKey=k;m[k]=v;}}});
+  OPS=Object.keys(m).map(function(k){return m[k];});
+  OPS.sort(function(a,b){return (b.criadoEm||'')>(a.criadoEm||'')?1:-1;});
+}
+function opsRerenderTela(){
+  var ativas=document.querySelectorAll('.scr.on');
+  if(!ativas.length) return;
+  var id=ativas[0].id;
+  if(id==='scr-dashboard') renderDash();
+  else if(id==='scr-ops') renderOPs();
+  else if(id==='scr-fila') renderFila();
+  else if(id==='scr-fila-op') renderFilaOp();
+  else if(id==='scr-operador') renderOpCards();
+  else if(id==='scr-exportar'){ popOPSel(); if(G('exp-dt')&&!G('exp-dt').value) G('exp-dt').value=hoje(); }
+  else if(id==='scr-envase'){ renderEnvaseFila(); renderEnvaseOPs(); }
+  else if(id==='scr-programacao'){ renderProgramacao(); }
+}
+var _opsTimer=null;
+function opsAtualizou(){
+  clearTimeout(_opsTimer);
+  _opsTimer=setTimeout(function(){
+    opsReconstruir();
+    OPS_CARREGADO=true;
+    autoAvancarOPsAtrasadas();
+    ld(false);
+    try{renderAlertaDuplicadas();}catch(e){}
+    if(OPS_RENDER_PEND){var fn=OPS_RENDER_PEND;OPS_RENDER_PEND=false;try{if(typeof fn==='function')fn();}catch(e){}}
+    opsRerenderTela();
+  },80);
+}
+function opsIniciarListeners(){
+  OPS_JANELA_INI=_dataMenos(OPS_JANELA_DIAS);
+  var erro=function(err){ld(false);toast('Erro Firebase: '+err.message,'err');};
+  DB.ref('ops').orderByChild('data').startAt(OPS_JANELA_INI).on('value',function(snap){
+    OPS_SRC.janela={}; if(snap.exists()) snap.forEach(function(c){OPS_SRC.janela[c.key]=c.val();});
+    opsAtualizou();
+  },erro);
+  // OPs abertas de qualquer data (ex.: OP antiga ainda em andamento/reprogramada)
+  var abertasPorStatus={};
+  ['Liberada','Em andamento','Reprogramada','Pausada'].forEach(function(st){
+    DB.ref('ops').orderByChild('status').equalTo(st).on('value',function(snap){
+      var o={}; if(snap.exists()) snap.forEach(function(c){o[c.key]=c.val();});
+      abertasPorStatus[st]=o;
+      OPS_SRC.abertas={}; for(var s in abertasPorStatus){Object.assign(OPS_SRC.abertas,abertasPorStatus[s]);}
+      opsAtualizou();
+    },erro);
+  });
+}
+// Busca (uma vez) OPs com data entre dataIni e o início da janela. Usado quando um filtro pede data antiga.
+function opsGarantirHistorico(dataIni,cb){
+  if(OPS_HIST_TUDO||!dataIni||dataIni>=OPS_JANELA_INI){ if(cb)cb(); return; }
+  var fim=OPS_JANELA_INI;
+  ld(true,'Buscando histórico de OPs...');
+  DB.ref('ops').orderByChild('data').startAt(dataIni).endAt(fim).once('value').then(function(snap){
+    if(snap.exists()) snap.forEach(function(c){OPS_SRC.hist[c.key]=c.val();});
+    OPS_JANELA_INI=dataIni; ld(false); opsReconstruir(); opsRerenderTela(); if(cb)cb();
+  }).catch(function(e){ld(false);toast('Erro ao buscar histórico: '+e.message,'err');});
+}
+// Histórico completo (todas as OPs, ~1 MB) — só quando alguém pedir
+function opsCarregarHistoricoCompleto(){
+  if(OPS_HIST_TUDO){toast('Histórico completo já carregado','ok');return;}
+  ld(true,'Carregando todas as OPs...');
+  DB.ref('ops').once('value').then(function(snap){
+    if(snap.exists()) snap.forEach(function(c){OPS_SRC.hist[c.key]=c.val();});
+    OPS_HIST_TUDO=true; ld(false); opsReconstruir(); opsRerenderTela(); toast('Histórico completo carregado ('+OPS.length+' OPs)','ok');
+  }).catch(function(e){ld(false);toast('Erro: '+e.message,'err');});
+}
+// Qualquer campo de data com valor anterior à janela busca o histórico daquele período sozinho
+document.addEventListener('change',function(e){
+  var t=e.target; if(!t||t.type!=='date'||!t.value) return;
+  if(OPS_JANELA_INI&&t.value<OPS_JANELA_INI) opsGarantirHistorico(t.value);
+},true);
+
 function migrarIdBusca(dryRun){
   if(!dryRun && !confirm('Isso vai gravar o campo idBusca nas OPs que estiverem faltando ou desatualizadas.\n\nNenhum outro campo é alterado, nenhuma OP é removida. Recomendado: rode "Simular" antes pra conferir a lista.\n\nConfirma a gravação?')) return;
 
