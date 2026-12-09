@@ -366,7 +366,8 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600}
       <label>Granel S1–S7<input type="number" id="cGa" min="0"></label>
       <label>Granel S8–S11<input type="number" id="cGb" min="0"></label>
       <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cReplan" style="width:20px;height:20px;min-height:0"> Passar o que não foi feito para o dia seguinte (replanejar a partir de hoje)</label>
-       <label>Troca de matriz padrão (min, quando não há média)<input type="number" id="cTroca" min="0" step="5"></label>
+       <label>Tolerância de conflito (min)<input type="number" id="cTol" min="0" step="5"></label>
+      <label>Troca de matriz padrão (min, quando não há média)<input type="number" id="cTroca" min="0" step="5"></label>
       <label>Escada das micro (mm, do maior ao menor)<input type="text" id="cEscada" inputmode="decimal"></label>
       <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cMicroE" style="width:20px;height:20px;min-height:0"> Vindo de produto grosso (3 mm ou mais), pode entrar direto em qualquer micro</label>
       <label style="grid-column:span 2;display:flex;align-items:center;gap:8px"><input type="checkbox" id="cVazio" style="width:20px;height:20px;min-height:0"> Turno vazio na planilha = linha trabalhando (desmarcado = parada)</label>
@@ -397,7 +398,8 @@ var CFG_PADRAO = {
   microLinha: 'L4',          // micro só roda nesta linha
   microEscada: [2, 1.3],     // degraus que não podem ser pulados na descida (2 -> 1.3 direto é permitido; editável)
   microEntradaLivre: false,  // true = vindo de produto grosso, pode entrar direto em qualquer micro
-  replanejar: true,          // o que não foi feito nos dias passados entra no começo da fila de hoje
+  replanejar: true,
+  toleranciaConflitoMin: 30, // sobreposição menor que isso = 'atenção' (dentro do erro da previsão), não conflito          // o que não foi feito nos dias passados entra no começo da fila de hoje
   tempoTrocaMatriz: 60,      // min de parada quando muda o mm na linha (troca de matriz)
   usarDisponibilidade: false, // fator de disponibilidade por linha (testado: piora L1/L2/L4; desligado)
   minHistorico: 3          // nº mínimo de turnos para confiar na taxa histórica
@@ -714,7 +716,10 @@ function conflitos(ints, cfg){
     c.excesso = c.pico - c.cap;
   });
   lista.forEach(function(c){ c.porAtraso = c.itens.some(function(x){return x.transbordo;}); });
-  lista = lista.filter(function(c){return c.min>=10;});   // ignora sobreposições de minutos (arredondamento)
+  var tol = cfg.toleranciaConflitoMin==null ? 30 : cfg.toleranciaConflitoMin;
+  var atencoes = lista.filter(function(c){return c.min>=5 && c.min<tol;});      // dentro do erro da previsão
+  lista = lista.filter(function(c){return c.min>=tol;});
+  lista.atencoes = atencoes;
   lista.sort(function(p,q){return p.a-q.a;});
   return lista;
 }
@@ -1025,8 +1030,11 @@ function intervalosReal(sem, grade, H, cfg){
       }
       return {segs:segs, sobra:min};
     }
+    var inicioDia={}; jan.forEach(function(j){ if(inicioDia[j.di]==null || j.a<inicioDia[j.di]) inicioDia[j.di]=j.a; });
+    function esperarDia(sl){ var a=inicioDia[sl.di]; if(a!=null && cur<a) cur=a; }   // fila não adianta produto para outro dia
     fila.forEach(function(f){
       var sl=f.sl;
+      if(!f.carregado) esperarDia(sl);
       if(f.evento){
         var r0=consumir(f.horas*60);
         r0.segs.forEach(function(sg){ out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:Math.round(sg[0]), b:Math.round(sg[1]), tipo:'PARADA', prod:f.txt, ton:null, evento:true, k:'p', rdi:sg[2], rti:sg[3]}); });
@@ -1060,14 +1068,17 @@ function intervalosReal(sem, grade, H, cfg){
           meta:sl.t.meta, horasTurno:sl.t.horas, k:f.k+'.'+si, th:tx.th, fonteTaxa:tx.fonte, horasItem:min/60, atraso:atraso, naoCabe:tonNaoCabe,
           progA:sl.a, progB:sl.b, parte: r.segs.length>1 ? (si+1)+'/'+r.segs.length : '',
           rdi:sg[2], rti:sg[3], tonSeg: it.ton>0 ? it.ton*(sg[1]-sg[0])/min : null,
-          carregado:!!f.carregado, transbordo: !!f.carregado || sg[2]!==sl.di || sg[3]!==sl.ti, descontado:it.descontado||0});
+          carregado:!!f.carregado, transbordo: !!f.carregado || sg[0] >= sl.b - 0.5, descontado:it.descontado||0});
       });
       if(!r.segs.length) out.push({linha:id, ti:sl.ti, di:sl.di, turno:sl.t.n, a:fimSemana, b:fimSemana, tipo:tipo, prod:it.prod, qtd:it.qtd, unid:it.unid, ton:it.ton,
           k:f.k+'.x', th:tx.th, fonteTaxa:tx.fonte, horasItem:min/60, naoCabe:tonNaoCabe, foraSemana:true, carregado:!!f.carregado, transbordo:true});
       ultimoFim = fim;
     });
     var horasJan = jan.reduce(function(s,j){return s+(j.b-j.a)/60;},0);
-    resumo[id] = { trocasMatriz:nTrocas, horasTroca:horasTroca, tonProg:totProg, horasNecessarias:totHoras, horasDisponiveis:horasJan, naoCabeT:naoCabeT, atrasoMaxH:atrasoMax/60, fim:ultimoFim };
+    var usado={}; out.forEach(function(x){ if(x.linha!==id||x.rdi==null||x.foraSemana) return; var k=x.rdi+'|'+x.rti; usado[k]=(usado[k]||0)+(x.b-x.a); });
+    var folga={}, folgaDia={};
+    jan.forEach(function(j){ var k=j.di+'|'+j.ti, f=Math.max(0,(j.b-j.a)-(usado[k]||0))/60; folga[k]=f; folgaDia[j.di]=(folgaDia[j.di]||0)+f; });
+    resumo[id] = { folga:folga, folgaDia:folgaDia, trocasMatriz:nTrocas, horasTroca:horasTroca, tonProg:totProg, horasNecessarias:totHoras, horasDisponiveis:horasJan, naoCabeT:naoCabeT, atrasoMaxH:atrasoMax/60, fim:ultimoFim };
   });
   var res = out.filter(function(x){return x.b>x.a || x.evento || x.foraSemana;});
   res.resumo = resumo; res.corte = corte;
@@ -1205,7 +1216,7 @@ function avaliar(sem, grade, H, cfg){
       g.ton += x.foraSemana ? 0 : (x.tonSeg||0); if(x.foraSemana) g.foraSemana=true; if(g.rdi==null && x.rdi!=null) g.rdi=x.rdi; });
     var carregados=Object.keys(carr).map(function(k){return carr[k];});
   }
-  return { corte: ints.corte||0, transbordos:transb, carregados:carregados||[], ints:ints, resumo:resumo, micro:micro, conflitos:cf, custoConf:custoConflitos(cf), setups:st, alertas:alertas,
+  return { atencoes: cf.atencoes||[], corte: ints.corte||0, transbordos:transb, carregados:carregados||[], ints:ints, resumo:resumo, micro:micro, conflitos:cf, custoConf:custoConflitos(cf), setups:st, alertas:alertas,
            custo: custoConflitos(cf) + st.custo };
 }
 
@@ -1511,9 +1522,13 @@ const DOW={SEG:'Seg',TER:'Ter',QUA:'Qua',QUI:'Qui',SEX:'Sex',SAB:'Sáb',DOM:'Dom
 const TIPO_N={SACARIA:'Sacaria',BAG:'Big bag',GRANEL:'Granel',PET:'Pet',PARADA:'Parada','?':'Sem quantidade'};
 
 function diaNome(di){const d=SEM.dias[di]; return d?(DOW[d.dow]||d.dow||('Dia '+(di+1)))+(d.dd?' '+d.dd:''):'';}
-function tempo(m){const di=Math.floor(m/1440), r=((m%1440)+1440)%1440, hh=String(Math.floor(r/60)).padStart(2,'0')+':'+String(r%60).padStart(2,'0');
-  const d = di<0 ? 'véspera de '+diaNome(0).split(' ')[0] : (SEM.dias[di]? (DOW[SEM.dias[di].dow]||'') : '');
-  return d+' '+hh;}
+function tempo(m){
+  m=Math.round(m); const r=((m%1440)+1440)%1440, hh=String(Math.floor(r/60)).padStart(2,'0')+':'+String(r%60).padStart(2,'0');
+  const di=Math.floor((m+180)/1440);   // dia operacional: 21h em diante já é o dia seguinte
+  const L=SEM.linhas.L1||SEM.linhas[Object.keys(SEM.linhas)[0]]; let tn='';
+  if(L){ const off=m-di*1440; const t=L.turnos.find(t=>off>=t.a&&off<t.b); if(t) tn=' '+t.n+'º T'; }
+  const d=SEM.dias[di]?(DOW[SEM.dias[di].dow]||SEM.dias[di].dow):(di<0?'véspera':'após a semana');
+  return d+tn+' · '+hh;}
 function turnoNome(l,ti){const t=SEM.linhas[l].turnos[ti]; return t.n+'º T';}
 function slotNome(l,ti,di){return P.NOME_LINHA[l]+' · '+diaNome(di)+' · '+turnoNome(l,ti);}
 
@@ -1639,7 +1654,7 @@ function quadro(){
         const temAviso=bad||meta.has(k)||inf.atraso>60||inf.naoCabe>0.5;
         let chips='';
         const chega={};
-        if(real) AV.ints.filter(x=>!x.evento&&x.linha===l&&x.rdi===di&&x.rti===ti&&(x.carregado||x.di<di||(x.di===di&&x.ti!==ti&&x.ti<ti))).forEach(x=>{
+        if(real) AV.ints.filter(x=>!x.evento&&x.linha===l&&x.rdi===di&&x.rti===ti&&x.transbordo&&(x.carregado||x.di!==di||x.ti!==ti)).forEach(x=>{
           const kk=x.prod+'|'+x.di+'|'+x.ti+'|'+(x.carregado?1:0); const g=chega[kk]=chega[kk]||{x:x,ton:0}; g.ton+=x.tonSeg||0; });
         const sets={}; AV.ints.filter(x=>x.setup&&x.linha===l&&(real?(x.rdi===di&&x.rti===ti):(x.di===di&&x.ti===ti))).forEach(x=>{sets[x.prod]=x;});
         Object.keys(sets).forEach(p=>{const x=sets[p]; chips+='<span class="ch SETUP" title="'+esc(x.fonteSetup||'')+'">⚙ '+esc(p)+' · '+P.fmt((x.minSetup||CFG.tempoTrocaMatriz)/60)+' h</span>';});
@@ -1653,7 +1668,7 @@ function quadro(){
           let sai2='';
           if(real && !(AV.corte>di)){ const segs=AV.ints.filter(z=>!z.evento&&z.linha===l&&z.di===di&&z.ti===ti&&z.prod===it.prod&&!z.carregado);
             const fora=segs.filter(z=>z.foraSemana).reduce((s,z)=>s+(z.naoCabe||0),0);
-            const dep=segs.filter(z=>!z.foraSemana&&(z.rdi>di||(z.rdi===di&&z.rti>ti)));
+            const dep=segs.filter(z=>!z.foraSemana&&z.transbordo&&(z.rdi!==di||z.rti!==ti));
             const tDep=dep.reduce((s,z)=>s+(z.tonSeg||0),0);
             if(tDep>0.5){ const ult=dep[dep.length-1]; sai2+='<span class="out">→ '+esc(qtdU(tDep,it.unid==='TON'?'TON':it.unid))+' vai p/ '+esc(diaNome(ult.rdi).split(' ')[0])+' '+esc(turnoNome(l,ult.rti))+'</span>'; }
             if(fora>0.5) sai2+='<span class="out">✗ '+esc(qtdU(fora,it.unid==='TON'?'TON':it.unid))+' não cabe na semana</span>'; }
@@ -1666,6 +1681,8 @@ function quadro(){
         if(real&&inf.naoCabe>0.5) bds+='<span class="bd c">'+P.fmt(inf.naoCabe)+' t fora</span>';
         else if(real&&inf.atraso>60) bds+='<span class="bd w">⏱ +'+P.fmt(inf.atraso/60)+' h</span>';
         const gr=inf.lista.find(x=>x.tipo==='GRANEL'); if(gr) bds+='<span class="bd i">'+(gr.grupo==='B'?'S8–11':'S1–7')+(gr.grupoSugerido?'*':'')+'</span>';
+        const fg=real&&AV.resumo&&AV.resumo[l]&&AV.resumo[l].folga?AV.resumo[l].folga[di+'|'+ti]:0;
+        if(fg>=0.5) bds+='<span class="bd" style="background:#dff1e4;color:#1a6b3a" title="A linha termina o programado deste turno antes do fim e espera o próximo dia: dá para adiantar algo manualmente">folga '+P.fmt(fg)+' h</span>';
         const passado=real&&AV.corte>di;
         const carga=real?(t.horas?inf.horas/t.horas:0):(t.meta?inf.ton/t.meta:0);
         const lab=real?P.fmt(inf.horas)+' h de '+P.fmt(t.horas)+' h':P.fmt(inf.ton)+' t de '+P.fmt(t.meta)+' t';
@@ -2096,6 +2113,9 @@ function salvaCfg(){ try{localStorage.setItem('progCfg',JSON.stringify(CFG));}ca
 G('mReal').onclick=()=>{CFG.modo='real'; salvaCfg(); analisar();};
 G('mTurno').onclick=()=>{CFG.modo='turno'; salvaCfg(); analisar();};
 G('cVazio').checked=!!CFG.turnoVazioTrabalha;
+if(CFG.toleranciaConflitoMin==null) CFG.toleranciaConflitoMin=30;
+G('cTol').value=CFG.toleranciaConflitoMin;
+G('cTol').addEventListener('change',e=>{const v=parseFloat(e.target.value); if(!(v>=0)){e.target.value=CFG.toleranciaConflitoMin;return;} CFG.toleranciaConflitoMin=v; salvaCfg(); analisar();});
 
 if(CFG.replanejar==null) CFG.replanejar=true;
 G('cReplan').checked=CFG.replanejar!==false;
@@ -2207,6 +2227,9 @@ function listas(){
         pul.map(m=>'Antes de '+esc(m.prod)+' ('+esc(diaNome(m.di))+' '+esc(turnoNome(m.linha,m.ti))+'): programar '+esc(m.falta.join(' → '))+' mm, ou subir para '+esc(m.falta[m.falta.length-1])+' mm e voltar.').join('<br>')+
         '</div></div>';
     }
+  }
+  if(AV.atencoes&&AV.atencoes.length){
+    AV.atencoes.forEach(c=>{ h+='<div class="item"><div class="h"><span class="tag t-warn">Atenção · '+esc(P.NOME_RECURSO[c.recurso])+'</span>'+c.pico+' linhas por '+Math.round(c.min)+' min · '+esc(tempo(c.a))+' → '+esc(tempo(c.b).split(' · ').pop())+'</div><div class="m">Sobreposição menor que '+(CFG.toleranciaConflitoMin==null?30:CFG.toleranciaConflitoMin)+' min, dentro da margem de erro da previsão: '+c.itens.map(itemTxt).join(' · ')+'</div></div>'; });
   }
   G('conf').innerHTML=h;
   let s='';
