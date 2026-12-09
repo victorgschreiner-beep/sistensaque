@@ -399,8 +399,11 @@ tr.hl td{background:#fff6d6}
 <div class="ov" id="m-par"><div class="modal" style="max-width:580px">
   <h3 id="par-tit">Registrar parada</h3>
   <div class="msub" id="par-sub"></div>
+  <div id="par-moinhos-bloco">
   <div class="fg" style="margin-bottom:6px"><label>Moinho(s) parado(s)</label></div>
   <div class="mol" id="par-moinhos" style="margin-bottom:10px"></div>
+  </div>
+  <div class="calc" id="par-moinhos-auto" style="display:none"></div>
   <div class="fg" style="margin-bottom:6px"><label>Motivo</label></div>
   <div class="mot-list" id="par-motivos" style="margin-bottom:10px"></div>
   <div class="mrow one" id="par-silo-row" style="display:none">
@@ -2050,6 +2053,7 @@ function abrirParada(lk){
   G("par-motivos").innerHTML=h;
   G("par-hi").value=horaAtual();G("par-hf").value="";G("par-obs").value="";G("par-malha").value="";
   G("par-silo-row").style.display="none";G("par-malha-row").style.display="none";
+  G("par-moinhos-bloco").style.display="";G("par-moinhos-auto").style.display="none";
   var ls=[];ms.forEach(function(m){Object.keys(S.cfg.moinhos[m].linhas||{}).forEach(function(k){if(ls.indexOf(k)<0) ls.push(k);});});
   G("par-silo-linha").innerHTML=ls.map(function(k){return '<option value="'+k+'"'+(k===lk?" selected":"")+'>'+linhaK(k).cur+'</option>';}).join("");
   aM("m-par");
@@ -2059,7 +2063,23 @@ function parEscolher(id){
   G("par-motivos").querySelectorAll(".mot").forEach(function(el){el.classList.toggle("on",el.dataset.id===id);});
   var m=motivoPorId(id)||{};
   G("par-silo-row").style.display="none"; // silo cheio = silo da própria linha da parada
+  // Silo cheio para a linha inteira: não pede moinho — vale para todos os moinhos da
+  // linha que ainda não estão parados (decisão do Victor, 09/12/2026)
+  var auto=!!m.siloCheio, livres=parMoinhosSiloCheio();
+  G("par-moinhos-bloco").style.display=auto?"none":"";
+  G("par-moinhos-auto").style.display=auto?"":"none";
+  if(auto){
+    G("par-moinhos-auto").className="calc"+(livres.length?"":" err");
+    G("par-moinhos-auto").innerHTML=livres.length
+      ?"Silo cheio para a <b>"+esc(linhaK(MP.lk).cur)+"</b>: a parada vale para todos os moinhos da linha — <b>"+livres.map(nomeMoinho).map(esc).join(" + ")+"</b>."
+      :"⛔ Todos os moinhos da "+esc(linhaK(MP.lk).cur)+" já estão com parada em aberto.";
+  }
   parChkMalha();
+}
+// Moinhos da linha que recebem a parada de silo cheio (os que já estão parados ficam de fora)
+function parMoinhosSiloCheio(){
+  if(!MP) return [];
+  return moinhosDaLinha(MP.lk).filter(function(m){return !paradasAbertasMoinho(m,MP.lk).length;});
 }
 function parChkMalha(){
   var m=MP&&motivoPorId(MP.mot);
@@ -2082,10 +2102,12 @@ function classificarSiloCheio(lkSilo,tsIni){
 }
 function salvarParada(){
   if(!MP) return;
-  var ms=[].slice.call(G("par-moinhos").querySelectorAll("input:checked")).map(function(i){return i.value;});
   var mot=motivoPorId(MP.mot), hi=G("par-hi").value, hf=G("par-hf").value;
-  if(!ms.length){toast("Selecione o(s) moinho(s)","err");return;}
   if(!mot){toast("Selecione o motivo","err");return;}
+  // Silo cheio: todos os moinhos livres da linha, sem seleção manual
+  var ms=mot.siloCheio?parMoinhosSiloCheio()
+    :[].slice.call(G("par-moinhos").querySelectorAll("input:checked")).map(function(i){return i.value;});
+  if(!ms.length){toast(mot.siloCheio?"Todos os moinhos da linha já estão parados":"Selecione o(s) moinho(s)","err");return;}
   if(!hi){toast("Informe a hora de início","err");return;}
   var tsIni=tsUltimaOcorrencia(hi), tsFim=null, min=null;
   if(tsIni>Date.now()+TOL_FUTURO_MS){toast("Hora de início no futuro","err");return;}
