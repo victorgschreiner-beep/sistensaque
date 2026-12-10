@@ -2119,10 +2119,8 @@ function renderLinhaCard(linha){
     h+='</div>';
   }
 
-  h+=avisoMoagemHtml(linha);
-  var pxFila=proximaMoida(linha);
   h+='<div class="fila-titulo">';
-  h+='<span>FILA DO DIA ('+opsLinha.length+' OPs)'+(travaMoagem(linha)?' <span style="font-size:9px;color:#7a7a7a;font-weight:600">· 🔒 só OP já moída</span>':'')+'</span>';
+  h+='<span>FILA DO DIA ('+opsLinha.length+' OPs)</span>';
   h+='<span style="font-size:10px;color:#739630;cursor:pointer" data-l="'+linha+'" onclick="abrirSelOp(this.dataset.l)">trocar OP ▾</span>';
   h+='</div>';
   h+='<div class="fila-scroll">';
@@ -2139,14 +2137,11 @@ function renderLinhaCard(linha){
       var corPct=pct>=90?"#024f2b":pct>=60?"#d29922":"#4a664a";
       var isRep=o.status==="Reprogramada";
       var estiloRep=isRep?";border-left:3px solid #d29922;background:#fffbf0":"";
-      if(pxFila&&o.fbKey===pxFila.fbKey) estiloRep+=";border-left:4px solid #1f6f3f;background:#eef8ee";
-      else if(opBloqueadaMoagem(linha,o)) estiloRep+=";opacity:.55";
       h+='<div class="fila-op'+(isAtiva?" ativa":"")+(o.status==="Concluida"?" concluida":"")+(isRep?" rep":"")+'" style="'+estiloRep+'" data-fk="'+o.fbKey+'" data-l="'+linha+'" onclick="selecionarOpAtiva(this.dataset.l,this.dataset.fk)">';
       var concluidaExt=OP_CONCLUIDAS_EXT&&OP_CONCLUIDAS_EXT[o.fbKey];
       var pLib=libSeqPos(linha)[normLote(o.lote)];
       h+='<div><div class="fila-op-num">'+(isRep?'⚠️ ':'')+o.id+'</div>'+(o.lote?'<div style="font-size:9px;color:#4a664a;font-weight:600;margin-top:1px">Lote '+o.lote+'</div>':'')+
-        (pLib!=null?'<div style="font-size:9px;font-weight:700;color:#1d3f75;margin-top:1px">#'+(pLib+1)+' no Libracom</div>':(isAtiva?'':'<div style="font-size:9px;color:#8a96a3;margin-top:1px">fora do sequenciamento</div>'))+
-        (isAtiva?'':'<div style="margin-top:2px">'+badgeMoagemHtml(linha,o,pxFila)+'</div>')+'</div>';
+        (pLib!=null?'<div style="font-size:9px;font-weight:700;color:#1d3f75;margin-top:1px">#'+(pLib+1)+' no Libracom</div>':(isAtiva?'':'<div style="font-size:9px;color:#8a96a3;margin-top:1px">fora do sequenciamento</div>'))+'</div>';
       h+='<div class="fila-op-desc">'+(o.desc||o.cod)+'</div>';
       if(concluidaExt){
         h+='<span style="background:#1a3a2a;color:#4caf50;border:1px solid #2d5a3d;border-radius:4px;font-size:9px;font-weight:700;padding:2px 5px;white-space:nowrap">✅ Ext. concluída</span>';
@@ -2455,20 +2450,16 @@ function _renderSelOp(linha){
   var atualFk=EST[linha]&&EST[linha].opAtiva;
   var h="";
   if(!ops.length){h="<div style='text-align:center;padding:20px;color:#4a664a'>Nenhuma OP para hoje nesta linha</div>";}
-  var pxSel=proximaMoida(linha);
-  h+=avisoMoagemHtml(linha);
   ops.forEach(function(o){
     var isAt=o.fbKey===atualFk;
-    var bqM=opBloqueadaMoagem(linha,o);
     var extTotal=Number(o.realExtrusao)||0;
     var pct=o.prog?Math.min(Math.round(extTotal/(Number(o.prog)||1)*100),100):0;
     var metaH=getMetaHora(o.cod,linha);
     var dotCor=o.status==="Concluida"?"#024f2b":o.status==="Em andamento"?"#d29922":"#aaa";
-    h+="<div class=\"op-sel-item"+(isAt?" ativa":"")+"\" data-fk=\""+o.fbKey+"\" data-l=\""+linha+"\" onclick=\"selecionarOpAtiva(this.dataset.l,this.dataset.fk);fM('m-sel-op')\""+
-      (pxSel&&o.fbKey===pxSel.fbKey?" style=\"border-color:#1f6f3f;background:#eef8ee\"":bqM?" style=\"opacity:.55\"":"")+">";
+    h+="<div class=\"op-sel-item"+(isAt?" ativa":"")+"\" data-fk=\""+o.fbKey+"\" data-l=\""+linha+"\" onclick=\"selecionarOpAtiva(this.dataset.l,this.dataset.fk);fM('m-sel-op')\">";
     h+="<div class=\"op-sel-dot\" style=\"background:"+dotCor+"\"></div>";
     h+="<div class=\"op-sel-info\">";
-    h+="<div class=\"op-sel-num\">"+o.id+(isAt?" ← EM EXTRUSÃO":" "+badgeMoagemHtml(linha,o,pxSel))+"</div>";
+    h+="<div class=\"op-sel-num\">"+o.id+(isAt?" ← EM EXTRUSÃO":"")+"</div>";
     h+="<div class=\"op-sel-desc\">"+(o.desc||o.cod)+"</div>";
     h+="<div class=\"op-sel-sub\">Prog: "+fN(o.prog)+" kg · Meta: "+fN(metaH)+" kg/h · Ext: "+fN(extTotal)+" kg ("+pct+"%)</div>";
     h+="</div></div>";
@@ -2494,8 +2485,6 @@ function opDosSilos(linha){
 }
 function selecionarOpAtiva(linha,fbKey){
   if(!EST[linha]) return;
-  // Amarração moagem: OP não moída não sobe (troca automática já conferiu antes de gravar → _TROCA_BYPASS)
-  if(!_TROCA_BYPASS&&!liberaSelMoagem(linha,fbKey)) return;
   if(_SILO_CONF_OK!==fbKey){
     var info=opDosSilos(linha),opSel=OPS.find(function(o){return o.fbKey===fbKey;});
     if(info&&info.todas.length&&opSel&&opSel.id){
@@ -2723,17 +2712,14 @@ var opsDisp=getOpsLinha(linha).filter(function(o){return o.fbKey!==opConcluidaFk
   if(!opsDisp.length){
     h='<div style="text-align:center;padding:20px;color:#4a664a;font-size:13px;background:#f9fbf9;border-radius:8px;border:2px dashed #d4e8d4">Nenhuma OP disponível na fila para este dia</div>';
   } else {
-    var pxC=proximaMoida(linha);
-    h+=avisoMoagemHtml(linha);
     opsDisp.forEach(function(o){
       var ext=Number(o.realExtrusao)||0;
       var pct=o.prog?Math.min(Math.round(ext/(Number(o.prog)||1)*100),100):0;
       var metaH=getMetaHora(o.cod,linha);
-      var stC=pxC&&o.fbKey===pxC.fbKey?";border-color:#1f6f3f;background:#eef8ee":opBloqueadaMoagem(linha,o)?";opacity:.55":"";
-      h+='<div class="op-sel-item" data-fk="'+o.fbKey+'" onclick="confirmarProximaOp(this.dataset.fk)" style="cursor:pointer'+stC+'">';
+      h+='<div class="op-sel-item" data-fk="'+o.fbKey+'" onclick="confirmarProximaOp(this.dataset.fk)" style="cursor:pointer">';
       h+='<div class="op-sel-dot" style="background:'+(o.status==="Em andamento"?"#d29922":"#aaa")+'"></div>';
       h+='<div class="op-sel-info">';
-      h+='<div class="op-sel-num">'+o.id+' '+badgeMoagemHtml(linha,o,pxC)+'</div>';
+      h+='<div class="op-sel-num">'+o.id+'</div>';
       h+='<div class="op-sel-desc">'+(o.desc||o.cod)+'</div>';
       h+='<div class="op-sel-sub">Prog: '+fN(o.prog)+' kg · Meta: '+fN(metaH)+' kg/h · Ext: '+fN(ext)+' kg ('+pct+'%)</div>';
       h+='</div></div>';
@@ -2744,7 +2730,6 @@ var opsDisp=getOpsLinha(linha).filter(function(o){return o.fbKey!==opConcluidaFk
 }
 
 function confirmarProximaOp(fbKey){
-  if(!liberaSelMoagem(CSEL.linha,fbKey)) return;   // confere antes de perguntar do setup
   fM("m-concluir-sel");
   CSEL.proximaOpFk=fbKey;
   var linha=CSEL.linha;
@@ -3192,92 +3177,6 @@ function moagTot(fk){
   if(!(fk in MOAG_TOT)){ MOAG_TOT[fk]=null; DB.ref("moagem_op_totais/"+fk).on("value",function(s){MOAG_TOT[fk]=s.val()||{};renderLinhas();}); }
   return MOAG_TOT[fk];
 }
-// ══ AMARRAÇÃO MOAGEM → EXTRUSÃO (09/12/2026) ══════════════════════════
-// Regra: com o robô da moagem no ar, o operador só seleciona OP cujo lote JÁ COMEÇOU a ser moído.
-// A fila continua mostrando tudo; a OP moída mais antiga vem marcada como PRÓXIMA.
-// Robô da moagem sem ciclo (> MOAG_ROBO_TOL_MIN) ou fora da linha → trava desligada, escolha livre.
-// Admin pode liberar uma OP não moída com motivo (vai para o log). Somente leitura dos nós moagem_*.
-var MOAG_ROBO=null, MOAG_ROBO_OK_LIDO=false, MOAG_ATIVA={}, MOAG_LIB={};
-var MOAG_ROBO_TOL_MIN=15;   // mesmo valor de ROBO_TOL_MIN do moagem.html
-function moagemRoboOk(linha){
-  var r=MOAG_ROBO; if(!r||r.modo!=="real"||!r.ultimoCiclo) return false;
-  if(Date.now()-r.ultimoCiclo>MOAG_ROBO_TOL_MIN*6e4) return false;
-  var l=r.linhas&&r.linhas[LK_DE[linha]];
-  return !(l&&l.ok===false);
-}
-function travaMoagem(linha){return moagemRoboOk(linha);}
-// fbKeys que representam a mesma ordem: cadeia de reprogramação + OPs da linha com o mesmo lote (duplicadas do PCP)
-function chavesMoagemOp(linha,o){
-  var ks=[], vistos={}, k=o.fbKey;
-  for(var i=0;i<10&&k&&!vistos[k];i++){vistos[k]=1;ks.push(k);var el=OPS.find(function(x){return x.fbKey===k;});k=el&&el.reprogramadaDeFbKey;}
-  var lt=normLote(o.lote);
-  if(lt) OPS.forEach(function(x){if(x.linha===linha&&!vistos[x.fbKey]&&normLote(x.lote)===lt){vistos[x.fbKey]=1;ks.push(x.fbKey);}});
-  return ks;
-}
-// {st:true (moída) | false (não moída) | null (ainda carregando), ts: último kg moído (Infinity = moendo agora)}
-function moagemInfoOp(linha,o){
-  if(!o||!o.fbKey) return {st:null,ts:null};
-  var at=MOAG_ATIVA[LK_DE[linha]], ks=chavesMoagemOp(linha,o), carregando=false, ts=null;
-  for(var i=0;i<ks.length;i++){
-    if(at&&at.opFbKey===ks[i]) return {st:true,ts:Infinity};
-    var t=moagTot(ks[i]);
-    if(t===null){carregando=true;continue;}
-    if(Number(t.kgCadeia)>0||Number(t.kg)>0){var u=Number(t.ultimoTsFim)||0;if(ts===null||u>ts) ts=u;}
-  }
-  if(ts!==null) return {st:true,ts:ts};
-  return {st:carregando?null:false,ts:null};
-}
-function opMoida(linha,o){return moagemInfoOp(linha,o).st;}
-// Próxima OP para a extrusão = a OP já moída que terminou de moer primeiro (ainda não concluída na extrusão)
-function proximaMoida(linha){
-  var ativa=(EST[linha]||{}).opAtiva, best=null, bestTs=null;
-  getOpsLinha(linha).forEach(function(o){
-    if(o.fbKey===ativa||opConcluidaNaExt(o.fbKey,linha)) return;
-    var mi=moagemInfoOp(linha,o);
-    if(mi.st!==true) return;
-    if(best===null||mi.ts<bestTs){best=o;bestTs=mi.ts;}
-  });
-  return best;
-}
-var _BM='border-radius:4px;font-size:9px;font-weight:800;padding:2px 5px;white-space:nowrap;display:inline-block';
-function badgeMoagemHtml(linha,o,px){
-  if(px&&o&&px.fbKey===o.fbKey) return '<span style="'+_BM+';background:#1f6f3f;color:#fff">▶ PRÓXIMA · já moída</span>';
-  var st=opMoida(linha,o);
-  if(st===true) return '<span style="'+_BM+';background:#e8f5e9;color:#1b5e20;border:1px solid #a5d6a7">⚙ moída</span>';
-  if(st===false) return travaMoagem(linha)?'<span style="'+_BM+';background:#f3f3f3;color:#7a7a7a;border:1px solid #d6d6d6">🔒 aguardando moagem</span>'
-                                          :'<span style="'+_BM+';background:#f3f3f3;color:#7a7a7a;border:1px solid #d6d6d6">não moída</span>';
-  return "";
-}
-function opBloqueadaMoagem(linha,o){
-  if(!o||!travaMoagem(linha)) return false;
-  if(o.fbKey===(EST[linha]||{}).opAtiva) return false;
-  if(MOAG_LIB[o.fbKey]&&Date.now()-MOAG_LIB[o.fbKey]<5*6e4) return false;
-  return opMoida(linha,o)===false;
-}
-// Faixa do card: robô da moagem fora → conferência desligada
-function avisoMoagemHtml(linha){
-  if(!MOAG_ROBO_OK_LIDO||!MOAG_ROBO||moagemRoboOk(linha)) return "";
-  var r=MOAG_ROBO, l=r.linhas&&r.linhas[LK_DE[linha]];
-  var por=(l&&l.ok===false)?"robô da moagem fora desta linha"+(l.motivo?" ("+escA(l.motivo)+")":""):
-    (r.ultimoCiclo?"robô da moagem sem comunicação desde "+hmMs(r.ultimoCiclo):"robô da moagem desligado");
-  return '<div style="background:#fff4e5;border:1px solid #e67e22;color:#7a4500;border-radius:8px;padding:6px 8px;margin-bottom:8px;font-size:11px;font-weight:700">⚠ '+por+' — conferência de lote moído DESLIGADA: escolha da OP livre.</div>';
-}
-// Ponto único de checagem antes de ativar/trocar OP. true = pode seguir.
-function liberaSelMoagem(linha,fbKey){
-  var o=OPS.find(function(x){return x.fbKey===fbKey;});
-  if(!opBloqueadaMoagem(linha,o)) return true;
-  var nome="OP "+(o.id||fbKey)+(o.lote?" (lote "+o.lote+")":""), px=proximaMoida(linha);
-  if(SES&&SES.perfil==="admin"){
-    var mot=prompt("🔒 A "+nome+" ainda não foi moída.\n"+(px?"Próxima já moída: OP "+px.id+".\n":"")+"\nAdmin: informe o motivo para liberar mesmo assim (fica no log):","");
-    if(mot===null) return false;
-    if(mot.trim().length<5){toast("Informe um motivo (mín. 5 caracteres) — OP não liberada","err");return false;}
-    MOAG_LIB[fbKey]=Date.now();
-    registrarLog("LIBEROU_OP_NAO_MOIDA",linha+" | "+nome+" | motivo: "+mot.trim(),"");
-    return true;
-  }
-  toast("🔒 "+nome+" ainda não foi moída — não pode ser selecionada."+(px?" Próxima já moída: OP "+px.id+".":" Nenhuma OP moída na fila — fale com a moagem/PCP."),"err");
-  return false;
-}
 // Mesma RSA empilhada no silo (ex.: 3mm em cima de 2mm): não tem mistura, o risco é de quantidade.
 // Mostra para cada OP da pilha: moído × já extrudado × saldo, para o operador não deixar faltar.
 function pilhaMesmaRsaHtml(p,opAtiva){
@@ -3368,9 +3267,6 @@ function autoIniciar(){
     DB.ref("silos_ext/estado").on("value",function(s){SILOS_EXT=s.val()||{};renderLinhas();});
     DB.ref("libracom_seq").on("value",function(s){LIB_SEQ=s.val()||{};renderLinhas();});
     DB.ref("silos_ext/robo").on("value",function(s){var a=!!(SILOS_ROBO&&SILOS_ROBO.ts);SILOS_ROBO=s.val()||{};if(!a)renderLinhas();});
-    // amarração moagem → extrusão (somente leitura): heartbeat do robô da moagem + OP moendo em cada linha
-    DB.ref("moagem_robo").on("value",function(s){MOAG_ROBO=s.val();MOAG_ROBO_OK_LIDO=true;renderLinhas();});
-    DB.ref("moagem_op_ativa").on("value",function(s){MOAG_ATIVA=s.val()||{};renderLinhas();});
     setInterval(function(){renderLinhas();},60000);   // status do robô muda com o tempo
   }
   if(_AUTO_REF) _AUTO_REF.off();
@@ -3508,16 +3404,10 @@ function abrirTrocaAuto(linha,fkSel){
   G("ta-linha-nome").textContent=linha;
   G("ta-op-atual").innerHTML=atual?'OP atual: <b>'+escA(atual.id)+'</b> '+escA(atual.desc||atual.cod||""):'Nenhuma OP ativa na linha.';
   var ops=getOpsLinha(linha).filter(function(o){return !atual||o.fbKey!==atual.fbKey;});
-  // Amarração moagem: PRÓXIMA (já moída) no topo da lista; não moída fica 🔒 (admin ainda pode escolher e libera com motivo)
-  var pxT=proximaMoida(linha), admT=SES&&SES.perfil==="admin";
-  if(pxT) ops=[pxT].concat(ops.filter(function(o){return o.fbKey!==pxT.fbKey;}));
-  G("ta-op").innerHTML='<option value="">— escolha a OP nova —</option>'+ops.map(function(o){
-    var bloq=opBloqueadaMoagem(linha,o), pre=pxT&&o.fbKey===pxT.fbKey?"▶ PRÓXIMA (já moída) · ":bloq?"🔒 aguardando moagem · ":"";
-    return '<option value="'+o.fbKey+'"'+(bloq&&!admT?' disabled':'')+'>'+escA(pre+o.id+" — "+(o.desc||o.cod)+(o.lote?" · lote "+o.lote:""))+'</option>';}).join("");
+  G("ta-op").innerHTML='<option value="">— escolha a OP nova —</option>'+ops.map(function(o){return '<option value="'+o.fbKey+'">'+escA(o.id+" — "+(o.desc||o.cod)+(o.lote?" · lote "+o.lote:""))+'</option>';}).join("");
   // sem escolha prévia: já deixa marcada a OP que a moagem está fazendo para esta linha (o operador confere)
   var pvT=ROBO_EXT&&ROBO_EXT.linhas&&ROBO_EXT.linhas[lk]&&ROBO_EXT.linhas[lk].previsao;
   if(!fkSel&&pvT&&pvT.proxFonte==="moagem"&&ops.some(function(o){return o.fbKey===pvT.proxFbKey;})) fkSel=pvT.proxFbKey;
-  if(!fkSel&&pxT) fkSel=pxT.fbKey;
   if(fkSel) G("ta-op").value=fkSel;
   G("ta-hora").value=horaAtual();
   G("ta-concluir").checked=!!atual; G("ta-concluir").disabled=!atual;
@@ -3626,8 +3516,6 @@ function salvarTrocaAuto(){
   var adm=SES&&SES.perfil==="admin";
   if(t>Date.now()+5*6e4){G("ta-erro").textContent="Horário no futuro — confira.";return;}
   if(G("ta-corrigir").checked&&podeCorrigirTroca()&&(T.modoCorr||(T.ultTs&&t<=T.ultTs))){corrigirTrocaAuto(T,nova,h,t);return;}
-  // Amarração moagem: confere ANTES de gravar a troca (correção de troca antiga não passa por aqui)
-  if(!liberaSelMoagem(T.linha,nova.fbKey)){G("ta-erro").textContent="🔒 OP "+nova.id+" ainda não foi moída — escolha uma OP já moída.";return;}
   if(Date.now()-t>(adm?72:12)*36e5){G("ta-erro").textContent=adm?"Horário de mais de 72 h atrás.":"Horário de mais de 12 h atrás — peça ao administrador para corrigir.";return;}
   if(T.ultTs&&t<=T.ultTs){
     G("ta-erro").textContent="Esse horário é antes da última troca registrada ("+hmMs(T.ultTs)+" → "+(T.ultOp||"")+")."+(podeCorrigirTroca()?" Para corrigir aquela troca, marque a opção \"Corrigir a troca já registrada\" acima.":" Ela tem mais de 12 h — peça ao administrador para corrigir.");return;}
@@ -5176,6 +5064,9 @@ var ESCALAS_TURNO=[
   // A partir de out/2026: T2 vai até 17:00 e NÃO há T3 (17:00–21:00 fica fora da escala)
   {desde:"2026-10-01", nome:"2 turnos (T2 até 17h)", turnos:{1:{ini:"21:00",fim:"06:00"},2:{ini:"06:00",fim:"17:00"}}}
 ];
+// Turno extra (T3) das 17h às 21h: não entra na escala (não conta como hora disponível nos dias sem T3),
+// mas quando a linha produz nele, a meta do turno é calculada nessa janela.
+var T3_EXTRA={ini:"17:00",fim:"21:00"};
 function escalaDoDia(dataOp){
   var e=ESCALAS_TURNO[0];
   ESCALAS_TURNO.forEach(function(x){ if(dataOp>=x.desde) e=x; });
@@ -9716,7 +9607,10 @@ function exportarParadasExcelResumo(){
       Object.keys(tf.producao).forEach(function(lk){cong[Number(tf.turno)+"|"+lk]=Number(tf.producao[lk])||0;});
     });
     function metaTurnoCheio(t,linha,apL){
-      var jan=hdJanela(dt,t); if(!jan) return {meta:0,min:0};
+      var jan=hdJanela(dt,t);
+      // Turno extra 17h–21h (T3 fora da escala): a linha que teve apontamento no T3 usa a janela 17:00–21:00
+      if(!jan&&t===3&&apL.length){ var i3=hdAbs(dt,3,T3_EXTRA.ini); if(i3!==null) jan={ini:i3,fim:i3+calcMinutos(T3_EXTRA.ini,T3_EXTRA.fim)}; }
+      if(!jan) return {meta:0,min:0};
       // Fim do turno: mesma regra do Dashboard (hdFimTurnoLinha)
       var FT=hdFimTurnoLinha(dt,jan,finaisPorL[linha]), fimReal=FT.fim;
       var origem=FT.temFinal?("Parada Final de Turno"+(FT.limitado?" (limitado a +3h)":"")):"Escala";
