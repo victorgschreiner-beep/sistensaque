@@ -6764,9 +6764,14 @@ function admFinosAbrir(){
 function admFinosTurnos(){
   var dt=G("adm-finos-dt").value, sel=G("adm-finos-turno"), atual=sel.value;
   if(!dt) return;
-  var ts=escalaDoDia(dt).turnos;
+  // Cópia da escala + T3 extra (17h–21h): finos podem sair no T3 mesmo fora da escala.
+  // Não altera ESCALAS_TURNO — T3 continua sem contar como hora disponível.
+  var esc=escalaDoDia(dt).turnos, ts={};
+  Object.keys(esc).forEach(function(k){ ts[k]=esc[k]; });
+  var extra=!ts[3];
+  if(extra) ts[3]=T3_EXTRA;
   sel.innerHTML=Object.keys(ts).map(function(t){
-    return '<option value="'+t+'">Turno '+t+' ('+ts[t].ini+'–'+ts[t].fim+')</option>';
+    return '<option value="'+t+'">Turno '+t+' ('+ts[t].ini+'–'+ts[t].fim+')'+(extra&&t==="3"?' · extra':'')+'</option>';
   }).join("");
   if(ts[atual]) sel.value=atual;
 }
