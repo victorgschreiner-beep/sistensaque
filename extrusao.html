@@ -912,6 +912,23 @@ body{font-family:"Segoe UI",sans-serif;background:#f0f4f0;color:#1a1a1a;min-heig
       <canvas id="dash-g11" height="180"></canvas>
     </div>
 
+    <!-- Perdas (reprocesso) por SKU — últimos 3 meses, independente do período do dashboard -->
+    <div style="background:#fff;border-radius:12px;border:1px solid #d4e8d4;padding:16px;margin-bottom:14px">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:6px;flex-wrap:wrap">
+        <div>
+          <div style="font-weight:700;color:#024f2b;font-size:13px">📉 Perdas por SKU — últimos 3 meses (reprocesso × produzido)</div>
+          <div id="dash-perda-sku-sub" style="font-size:11px;color:#4a664a;margin-top:2px">Quanto programar a mais em cada item para compensar o reprocesso</div>
+        </div>
+        <div style="display:flex;align-items:flex-end;gap:8px">
+          <div><label style="display:block;font-size:10px;font-weight:700;color:#4a664a;margin-bottom:2px">ENTREGAR (kg bons)</label>
+            <input type="number" id="dash-perda-qtd" class="fi" value="10000" min="0" step="500" style="width:120px;font-size:12px" oninput="perdaSkuRender()"></div>
+          <label style="font-size:11px;color:#4a664a;display:flex;align-items:center;gap:4px;padding-bottom:8px;cursor:pointer"><input type="checkbox" id="dash-perda-semsetup" onchange="perdaSkuRender()"> Calcular sem Setup</label>
+          <button onclick="exportarPerdaSkuExcel()" style="background:#024f2b;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap">↓ Excel</button>
+        </div>
+      </div>
+      <div id="dash-perda-sku" style="font-size:11px"></div>
+    </div>
+
     <!-- Produtividade por Linha -->
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
       <div style="background:#fff;border-radius:12px;border:1px solid #d4e8d4;padding:16px">
@@ -4866,7 +4883,211 @@ function gerarDashboard(){
     if(skuF){apts=apts.filter(function(a){return (a.cod||"").toLowerCase().includes(skuF)||(a.desc||"").toLowerCase().includes(skuF);});}
 
     dashRender(apts, paradas, di, df, areaF, aptsLinhaTempo, skuF, {diasProducao:Object.keys(diasProducao).sort(), turnoF:turnoF, linhaF:linhaF, paradasHD:paradasHD, finos:finos, ultimoAptAnterior:ultimoAptAnterior});
+    // Perdas por SKU (3 meses) — leitura própria; falha aqui não derruba o dashboard
+    perdaSkuCarregar(skuF, linhaF);
   }).catch(function(e){toast("Erro: "+e.message,"err");});
+}
+
+// ── PERDAS POR SKU (ÚLTIMOS 3 MESES) ────────────────────────
+// Base: extrusao_apts (kg produzidos, por OP/SKU) + extrusao_paradas com reprocessoKg
+// (SKU pela OP vinculada no fechamento: reprocessoOpFbKey). Janela fixa de 90 dias
+// operacionais terminando hoje(), independente do período (limite 30 d) do dashboard.
+// Respeita só os filtros LINHA e PRODUTO (SKU). Finos ficam fora: não têm OP/SKU.
+// % a mais = reprocesso ÷ produzido  →  programar = entregar × (1 + %).
+// ATENÇÃO: reprocesso de Setup vai para a OP NOVA (decisão set/2026) — por isso existe
+// a visão "sem Setup", que remove paradas do grupo Setup do cadastro de motivos.
+var PERDA_SKU_DIAS=90, PERDA_SKU_CACHE_MS=10*60*1000, PERDA_SKU_MIN_OPS=3;
+var _PERDA_RAW=null;   // {ate,ts,apts,paradas,opInfo} — evita reler 90 dias a cada "Gerar"
+var _PERDA_VIEW=null;  // {skuF,linhaF,linhas[]} — última visão calculada (tela + Excel)
+function perdaSkuIntervalo(){
+  var df=hoje();
+  var di=new Date((hdDiaNum(df)-(PERDA_SKU_DIAS-1))*86400000).toISOString().slice(0,10);
+  return {di:di,df:df};
+}
+function perdaSkuCarregar(skuF, linhaF){
+  var el=G("dash-perda-sku"); if(!el) return;
+  var R=perdaSkuIntervalo();
+  G("dash-perda-sku-sub").textContent="Janela fixa: "+R.di.split("-").reverse().join("/")+" a "+R.df.split("-").reverse().join("/")+
+    " · filtros aplicados: "+(linhaF||"todas as linhas")+(skuF?" · SKU \""+skuF+"\"":"")+" (período, turno e área do dashboard não se aplicam aqui)";
+  var cacheOk=_PERDA_RAW&&_PERDA_RAW.ate===R.df&&(Date.now()-_PERDA_RAW.ts)<PERDA_SKU_CACHE_MS;
+  var p;
+  if(cacheOk) p=Promise.resolve(_PERDA_RAW);
+  else {
+    el.innerHTML='<div style="text-align:center;padding:14px;color:#4a664a">Carregando 3 meses...</div>';
+    p=Promise.all([
+      DB.ref("extrusao_apts").orderByChild("data").startAt(R.di).endAt(R.df).once("value"),
+      DB.ref("extrusao_paradas").orderByChild("data").startAt(R.di).endAt(R.df).once("value")
+    ]).then(function(rs){
+      var apts=[], paradas=[], opInfo={};
+      if(rs[0].exists()) rs[0].forEach(function(c){
+        var a=c.val(); if(!a||!(Number(a.real)>0)) return;
+        apts.push({linha:a.linha||"",data:a.data||"",opFbKey:a.opFbKey||"",opNum:a.opNum||"",cod:a.cod||"",desc:a.desc||a.cod||"",real:Number(a.real)||0});
+        if(a.opFbKey&&!opInfo[a.opFbKey]) opInfo[a.opFbKey]={cod:a.cod||"",desc:a.desc||a.cod||"",num:a.opNum||""};
+      });
+      if(rs[1].exists()) rs[1].forEach(function(c){
+        var q=c.val(); if(!q||!(Number(q.reprocessoKg)>0)) return;
+        paradas.push({linha:q.linha||"",data:q.data||"",kg:Number(q.reprocessoKg)||0,opFk:q.reprocessoOpFbKey||"",opNum:q.reprocessoOpNum||"",descricao:q.descricao||"",codMotivo:q.codMotivo});
+      });
+      // OP com reprocesso mas sem apontamento na janela (ex.: setup no fim do turno): busca o SKU no ops/
+      var faltam=[];
+      paradas.forEach(function(q){ if(q.opFk&&!opInfo[q.opFk]&&faltam.indexOf(q.opFk)<0) faltam.push(q.opFk); });
+      return Promise.all(faltam.map(function(fk){
+        return DB.ref("ops/"+fk).once("value").then(function(s){
+          var o=s.val(); if(o) opInfo[fk]={cod:o.cod||"",desc:o.desc||o.cod||"",num:o.id||""};
+        }).catch(function(){});
+      })).then(function(){
+        _PERDA_RAW={ate:R.df,ts:Date.now(),apts:apts,paradas:paradas,opInfo:opInfo};
+        return _PERDA_RAW;
+      });
+    });
+  }
+  return p.then(function(RAW){
+    perdaSkuCalcular(RAW, skuF, linhaF, R);
+    perdaSkuRender();
+  }).catch(function(e){
+    console.warn("Perdas por SKU:",e.message);
+    el.innerHTML='<div style="padding:12px;color:#c0392b">Não foi possível carregar as perdas por SKU: '+escA(e.message)+'</div>';
+  });
+}
+function perdaSkuMes(d){ return d?d.slice(0,7):""; }
+function perdaSkuCalcular(RAW, skuF, linhaF, R){
+  var setupDescs=PARADAS.filter(function(x){return x.grupo==="Setup";}).map(function(x){return x.desc;});
+  var casa=function(cod,desc){ return !skuF||(cod||"").toLowerCase().indexOf(skuF)>=0||(desc||"").toLowerCase().indexOf(skuF)>=0; };
+  var meses=[]; // meses da janela, em ordem
+  for(var n=hdDiaNum(R.di); n<=hdDiaNum(R.df); n++){
+    var m=new Date(n*86400000).toISOString().slice(0,7); if(meses.indexOf(m)<0) meses.push(m);
+  }
+  var porSku={}, semVinculo={kg:0,n:0};
+  function item(cod,desc){
+    var k=cod||desc||"?";
+    return porSku[k]=porSku[k]||{cod:cod||"",desc:desc||cod||"",prod:0,rep:0,repSetup:0,ops:{},linhas:{},mes:{}};
+  }
+  function mes(it,m){ return it.mes[m]=it.mes[m]||{prod:0,rep:0,repSetup:0}; }
+  RAW.apts.forEach(function(a){
+    if(linhaF&&a.linha!==linhaF) return;
+    if(!casa(a.cod,a.desc)) return;
+    var it=item(a.cod,a.desc);
+    it.prod+=a.real; it.linhas[a.linha]=1; mes(it,perdaSkuMes(a.data)).prod+=a.real;
+    var ok=a.opFbKey||("sem:"+a.opNum); var o=it.ops[ok]=it.ops[ok]||{prod:0,rep:0,repSetup:0}; o.prod+=a.real;
+  });
+  RAW.paradas.forEach(function(q){
+    if(linhaF&&q.linha!==linhaF) return;
+    var info=q.opFk?RAW.opInfo[q.opFk]:null;
+    if(!info){ if(!skuF){ semVinculo.kg+=q.kg; semVinculo.n++; } return; }
+    if(!casa(info.cod,info.desc)) return;
+    var setup=setupDescs.indexOf(q.descricao)>=0;
+    var it=item(info.cod,info.desc), mm=mes(it,perdaSkuMes(q.data));
+    var o=it.ops[q.opFk]=it.ops[q.opFk]||{prod:0,rep:0,repSetup:0};
+    it.rep+=q.kg; mm.rep+=q.kg; o.rep+=q.kg;
+    if(setup){ it.repSetup+=q.kg; mm.repSetup+=q.kg; o.repSetup+=q.kg; }
+  });
+  var linhas=Object.values(porSku).map(function(it){
+    var opsArr=Object.values(it.ops).filter(function(o){return o.prod>0;});
+    it.nOps=opsArr.length;
+    it.opsArr=opsArr;
+    return it;
+  });
+  _PERDA_VIEW={skuF:skuF,linhaF:linhaF,R:R,meses:meses,linhas:linhas,semVinculo:semVinculo};
+}
+// Estatística da visão atual (total ou sem Setup)
+function perdaSkuStats(it, semSetup){
+  var rep=semSetup?it.rep-it.repSetup:it.rep;
+  var pct=it.prod>0?rep/it.prod:null;
+  var vals=it.opsArr.map(function(o){ return ((semSetup?o.rep-o.repSetup:o.rep))/o.prod; });
+  var dp=null;
+  if(vals.length>=2){
+    var med=vals.reduce(function(a,b){return a+b;},0)/vals.length;
+    dp=Math.sqrt(vals.reduce(function(a,v){return a+(v-med)*(v-med);},0)/(vals.length-1));
+  }
+  return {rep:rep,pct:pct,dp:dp,max:vals.length?Math.max.apply(null,vals):null};
+}
+function perdaSkuRender(){
+  var el=G("dash-perda-sku"); if(!el||!_PERDA_VIEW) return;
+  var V=_PERDA_VIEW, semSetup=!!(G("dash-perda-semsetup")&&G("dash-perda-semsetup").checked);
+  var qtd=Number(G("dash-perda-qtd").value)||0;
+  var fP=function(v){ return v===null||!isFinite(v)?"-":(v*100).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2})+"%"; };
+  var nomeMes=function(m){ var p=m.split("-"); return ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"][+p[1]-1]+"/"+p[0].slice(2); };
+  var lista=V.linhas.map(function(it){ return {it:it,st:perdaSkuStats(it,semSetup)}; })
+    .filter(function(x){ return x.it.prod>0||x.st.rep>0; })
+    .sort(function(a,b){ return (b.st.pct===null?1e9:b.st.pct)-(a.st.pct===null?1e9:a.st.pct)||b.st.rep-a.st.rep; });
+  if(!lista.length){ el.innerHTML='<div style="text-align:center;padding:14px;color:#4a664a">Sem produção'+(V.skuF?' para esse SKU':'')+' nos últimos 3 meses.</div>'; return; }
+  var mostrar=V.skuF?lista:lista.slice(0,30);
+  var totP=lista.reduce(function(a,x){return a+x.it.prod;},0), totR=lista.reduce(function(a,x){return a+x.st.rep;},0);
+  var th='style="padding:6px 6px;text-align:right;border-bottom:2px solid #d4e8d4;white-space:nowrap"';
+  var h='<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px">'+
+    perdaSkuKpi("Produzido",fN(Math.round(totP))+" kg")+
+    perdaSkuKpi("Reprocesso"+(semSetup?" (sem Setup)":""),fN(Math.round(totR))+" kg")+
+    perdaSkuKpi("% a mais (geral)",fP(totP?totR/totP:null))+
+    perdaSkuKpi("Para entregar "+fN(qtd)+" kg",fN(Math.round(totP?qtd*(1+totR/totP):qtd))+" kg")+
+    '</div>';
+  h+='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="color:#024f2b;background:#f5f9f2">'+
+    '<th style="padding:6px;text-align:left;border-bottom:2px solid #d4e8d4">SKU</th>'+
+    '<th '+th+'>Produzido kg</th><th '+th+'>Reproc. kg</th><th '+th+' title="Reprocesso ÷ produzido">% a mais</th>'+
+    '<th '+th+' title="Desvio-padrão do % entre as OPs">Desvio OPs</th><th '+th+'>OPs</th>'+
+    V.meses.map(function(m){return '<th '+th+'>'+nomeMes(m)+'</th>';}).join("")+
+    '<th '+th+' title="Entregar × (1 + % a mais)">Programar</th><th '+th+'>A mais</th></tr></thead><tbody>';
+  mostrar.forEach(function(x,i){
+    var it=x.it, st=x.st, poucas=it.nOps<PERDA_SKU_MIN_OPS;
+    var cor=st.pct===null?"#4a664a":st.pct>=0.05?"#c0392b":st.pct>=0.02?"#b7791f":"#024f2b";
+    var prog=st.pct===null?null:Math.round(qtd*(1+st.pct));
+    var bg=i%2?"#fafcf9":"#fff";
+    h+='<tr style="background:'+bg+'"><td style="padding:5px 6px;border-bottom:1px solid #eef3ee"><b>'+escA(it.cod)+'</b> '+escA(it.desc!==it.cod?it.desc:"")+
+      '<div style="font-size:9px;color:#739630">'+escA(Object.keys(it.linhas).map(function(l){return l.split(" (")[0];}).join(", "))+'</div></td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee">'+fN(Math.round(it.prod))+'</td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee">'+fN(Math.round(st.rep))+(!semSetup&&it.repSetup?'<div style="font-size:9px;color:#8a5a00">setup '+fN(Math.round(it.repSetup))+'</div>':'')+'</td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee;font-weight:800;color:'+cor+'">'+(it.prod>0?fP(st.pct):'<span title="Reprocesso sem produção apontada na janela">sem prod.</span>')+'</td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee">'+(st.dp===null?"-":"±"+fP(st.dp))+'</td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee">'+it.nOps+(poucas?' <span title="Menos de '+PERDA_SKU_MIN_OPS+' OPs na janela: % pouco confiável">⚠</span>':'')+'</td>'+
+      V.meses.map(function(m){
+        var mm=it.mes[m]; if(!mm||!mm.prod) return '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee;color:#bbb">-</td>';
+        var r=semSetup?mm.rep-mm.repSetup:mm.rep;
+        return '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee" title="'+fN(Math.round(r))+' kg ÷ '+fN(Math.round(mm.prod))+' kg">'+fP(r/mm.prod)+'</td>';
+      }).join("")+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee;font-weight:700">'+(prog===null?"-":fN(prog))+'</td>'+
+      '<td style="padding:5px 6px;text-align:right;border-bottom:1px solid #eef3ee;color:'+cor+'">'+(prog===null?"-":"+"+fN(prog-qtd))+'</td></tr>';
+  });
+  h+='</tbody></table></div>';
+  var notas=[];
+  if(!V.skuF&&lista.length>mostrar.length) notas.push("Mostrando os 30 SKUs com maior % — busque o item no filtro PRODUTO lá em cima ou exporte o Excel para ver todos ("+lista.length+").");
+  if(V.semVinculo.n) notas.push(fN(Math.round(V.semVinculo.kg))+" kg de reprocesso em "+V.semVinculo.n+" parada(s) sem OP vinculada não entraram (não há como saber o SKU).");
+  notas.push("% a mais = reprocesso lançado nas paradas ÷ kg produzidos do SKU. Programar = entregar × (1 + %). Finos não entram (não têm SKU). Mês = mês da data operacional; os meses das pontas são parciais.");
+  notas.push("Reprocesso de Setup é atribuído à OP que está entrando — marque \"Calcular sem Setup\" para ver a perda própria do item.");
+  h+='<div style="margin-top:6px;font-size:10px;color:#739630;line-height:1.5">'+notas.map(escA).join("<br>")+'</div>';
+  el.innerHTML=h;
+}
+function perdaSkuKpi(rot,val){
+  return '<div style="background:#f5f9f2;border:1px solid #d4e8d4;border-radius:8px;padding:6px 12px"><div style="font-size:9px;font-weight:700;color:#4a664a;text-transform:uppercase">'+escA(rot)+'</div><div style="font-size:14px;font-weight:800;color:#024f2b">'+escA(val)+'</div></div>';
+}
+function exportarPerdaSkuExcel(){
+  if(!_PERDA_VIEW){ toast("Gere o dashboard antes de exportar","err"); return; }
+  var V=_PERDA_VIEW, semSetup=!!G("dash-perda-semsetup").checked, qtd=Number(G("dash-perda-qtd").value)||0;
+  batCarregarXLSX().then(function(){
+    var cab=["Código","Descrição","Linhas","Produzido kg","Reprocesso total kg","Reprocesso Setup kg","Reprocesso sem Setup kg","% a mais (total)","% a mais (sem Setup)","Desvio entre OPs ("+(semSetup?"sem Setup":"total")+")","Nº OPs","Poucas OPs (<"+PERDA_SKU_MIN_OPS+")"]
+      .concat(V.meses.map(function(m){return "% "+m;})).concat(["Entregar kg","Programar kg ("+(semSetup?"sem Setup":"total")+")","A mais kg"]);
+    var aoa=[cab];
+    V.linhas.filter(function(it){return it.prod>0||it.rep>0;}).forEach(function(it){
+      var stT=perdaSkuStats(it,false), stS=perdaSkuStats(it,true), st=semSetup?stS:stT;
+      var prog=st.pct===null?"":Math.round(qtd*(1+st.pct));
+      aoa.push([it.cod,it.desc,Object.keys(it.linhas).join(", "),Math.round(it.prod),Math.round(it.rep),Math.round(it.repSetup),Math.round(it.rep-it.repSetup),
+        stT.pct===null?"":stT.pct, stS.pct===null?"":stS.pct, st.dp===null?"":st.dp, it.nOps, it.nOps<PERDA_SKU_MIN_OPS?"SIM":""]
+        .concat(V.meses.map(function(m){ var mm=it.mes[m]; if(!mm||!mm.prod) return ""; return (semSetup?mm.rep-mm.repSetup:mm.rep)/mm.prod; }))
+        .concat([qtd,prog,prog===""?"":prog-qtd]));
+    });
+    var ws=XLSX.utils.aoa_to_sheet(aoa);
+    var pctCols=[7,8,9].concat(V.meses.map(function(_,i){return 12+i;}));
+    for(var r=1;r<aoa.length;r++) pctCols.forEach(function(c){ var ref=XLSX.utils.encode_cell({r:r,c:c}); if(ws[ref]&&ws[ref].t==="n") ws[ref].z="0.00%"; });
+    ws["!cols"]=cab.map(function(_,i){return {wch:i===1?40:i===2?24:14};});
+    ws["!autofilter"]={ref:"A1:"+XLSX.utils.encode_cell({r:aoa.length-1,c:cab.length-1})};
+    var wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,ws,"Perdas por SKU");
+    var info=[["Janela",V.R.di+" a "+V.R.df],["Linha",V.linhaF||"Todas"],["Filtro SKU",V.skuF||"(nenhum)"],["Visão",semSetup?"Sem Setup":"Total"],
+      ["Reprocesso sem OP vinculada (fora do relatório)",Math.round(V.semVinculo.kg)+" kg em "+V.semVinculo.n+" parada(s)"],
+      ["Fórmula","% a mais = reprocesso ÷ produzido; Programar = Entregar × (1 + %)"],["Finos","Não entram (sem vínculo com SKU)"]];
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(info),"Parâmetros");
+    XLSX.writeFile(wb,"Perdas_SKU_"+V.R.di+"_"+V.R.df+(V.skuF?"_"+V.skuF.replace(/[^a-z0-9]+/gi,"_"):"")+".xlsx");
+    registrarLog("exportacao","Exportou Excel de perdas por SKU (3 meses)"+(V.skuF?" "+V.skuF:""),"-");
+    toast("Excel gerado","ok");
+  }).catch(function(e){ toast("Erro ao gerar Excel: "+e.message,"err"); });
 }
 
 // Resolve o GRUPO (área) de uma parada a partir do catálogo PARADAS,
@@ -5538,7 +5759,7 @@ function exportarReprocessoParadasPDF(){
     return m;
   }
   var base=C.areaF?C.paradas.filter(function(p){return paradaGrupo(p)===C.areaF;}):C.paradas;
-  var regs=base.filter(function(p){return (Number(p.reprocessoKg)||0)>0;}).map(function(p){
+  var regs=base.filter(function(p){return (Number(p.reprocessoKg)||0)>0&&(!C.skuOpKeys||C.skuOpKeys[p.reprocessoOpFbKey]);}).map(function(p){
     return {p:p, kg:Number(p.reprocessoKg)||0, min:minPar(p), grupo:paradaGrupo(p), causa:p.descricao||"Sem motivo"};
   });
   var finos=C.finos||[];
@@ -5897,7 +6118,13 @@ function dashRender(apts, paradas, di, df, areaF, aptsLinhaTempo, skuF, hdOpts){
   // de cada parada (vínculo real, não estimativa por horário/janela). Só entram
   // paradas que de fato tiveram reprocesso lançado (>0).
   var porMotivoReproc={};
+  // Filtro de SKU: a parada entra se o reprocesso foi vinculado (reprocessoOpFbKey)
+  // a uma OP do SKU buscado. Parada sem OP vinculada não tem como ser atribuída.
+  var skuOpKeys=null;
+  if(skuF){ skuOpKeys={}; apts.forEach(function(a){ if(a.opFbKey) skuOpKeys[a.opFbKey]=1; }); }
+  window._DASH_CACHE.skuOpKeys=skuOpKeys;
   paradasArea.forEach(function(p){
+    if(skuOpKeys&&!skuOpKeys[p.reprocessoOpFbKey]) return;
     var kg=Number(p.reprocessoKg)||0;
     if(!kg) return;
     var m=p.descricao||"Sem motivo";
@@ -6207,7 +6434,7 @@ function dashRender(apts, paradas, di, df, areaF, aptsLinhaTempo, skuF, hdOpts){
     if(motivosReproc.length){
       var totalReprocPeriodo=Object.values(porMotivoReproc).reduce(function(a,b){return a+b;},0);
       var pctTop=totalReprocPeriodo?Math.round(motivosReproc[0][1]/totalReprocPeriodo*100):0;
-      destaqueEl.textContent="Maior origem de reprocesso: "+motivosReproc[0][0]+" — "+fN(motivosReproc[0][1])+" kg ("+pctTop+"% do reprocesso do período)";
+      destaqueEl.textContent="Maior origem de reprocesso: "+motivosReproc[0][0]+" — "+fN(motivosReproc[0][1])+" kg ("+pctTop+"% do reprocesso do período)"+(skuF?" · filtrado pelo SKU (sem finos)":"");
     } else {
       destaqueEl.textContent="Nenhum reprocesso de parada ou finos lançado no período/filtro selecionado.";
     }
