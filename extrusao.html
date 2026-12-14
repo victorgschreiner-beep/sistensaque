@@ -5124,18 +5124,27 @@ function gerarImagemTV(){
   toast("Gerando imagem...","ok");
   Promise.all([
     DB.ref("extrusao_apts").orderByChild("data").startAt(ini).endAt(alvo).once("value"),
-    tvimgCarregarH2C()
+    tvimgCarregarH2C(),
+    DB.ref("extrusao_paradas").orderByChild("data").startAt(ini).endAt(alvo).once("value")
   ]).then(function(rs){
+    // Paradas Finais de Turno fechadas por linha — mesma regra do Dashboard/Excel (hdFimTurnoLinha)
+    var finaisPorL={};
+    if(rs[2]&&rs[2].exists()) rs[2].forEach(function(c){
+      var p=c.val(); if(!p||!hdEhParadaFinal(p)||!p.horaFim) return;
+      var i0=hdAbs(p.data,p.turno,p.horaIni); if(i0===null) return;
+      (finaisPorL[p.linha]=finaisPorL[p.linha]||[]).push({s:i0,e:i0+calcMinutos(p.horaIni,p.horaFim)});
+    });
     var dias={};
     if(rs[0].exists()) rs[0].forEach(function(c){
       var a=c.val(); if(!a||!a.data||!(Number(a.real)>0)) return;
-      var d=dias[a.data]=dias[a.data]||{tot:0,lin:{},tur:{}}, v=Number(a.real)||0;
+      var d=dias[a.data]=dias[a.data]||{tot:0,lin:{},tur:{},tl:{}}, v=Number(a.real)||0;
       d.tot+=v; d.lin[a.linha]=(d.lin[a.linha]||0)+v; var t=Number(a.turno)||0; d.tur[t]=(d.tur[t]||0)+v;
+      var tl=d.tl[t]=d.tl[t]||{}; tl[a.linha]=(tl[a.linha]||0)+v;
     });
     var lista=Object.keys(dias).sort();
     if(!lista.length){toast("Sem produção apontada até "+alvo.split("-").reverse().join("/"),"err");return;}
     var ult=lista[lista.length-1], mes=ult.slice(0,7);
-    var C={ult:ult,mes:mes,dias:dias,doMes:lista.filter(function(d){return d.slice(0,7)===mes;})};
+    var C={ult:ult,mes:mes,dias:dias,doMes:lista.filter(function(d){return d.slice(0,7)===mes;}),finaisPorL:finaisPorL};
     var box=document.createElement("div");
     box.style.cssText="position:fixed;left:-10000px;top:0;width:1920px;height:1080px;z-index:-1";
     box.innerHTML=tvimgHTML(C);
@@ -5211,28 +5220,68 @@ function tvimgHTML(C){
       '<div class="mi"><span>Média do mês: <b style="color:'+cor(pm)+'">'+fK(mL)+'</b></span><span style="color:'+cor(pm)+'">'+fP(pm)+'</span></div>'+sp+'</div>';
   });
   h+='</div>';
-  // Gráfico do mês
-  var W=1300,H=268,pl=60,pb=38,pt=34,vals=C.doMes.map(function(d){return C.dias[d].tot;});
-  var mx=Math.max(META*1.3,Math.max.apply(null,vals)*1.1),gw=W-pl-10,gh=H-pb-pt,slot=gw/n,bw=Math.min(90,slot*.7);
-  var y=function(v){return pt+gh-v/mx*gh;};
-  var g='<svg width="1250" height="268" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" style="margin-top:8px">';
-  for(var k=0;k<=mx;k+=100000) g+='<line x1="'+pl+'" x2="'+W+'" y1="'+y(k)+'" y2="'+y(k)+'" stroke="#e8eee4"/><text x="'+(pl-10)+'" y="'+(y(k)+6)+'" fill="#5c6f62" font-size="17" text-anchor="end">'+(k/1000)+'</text>';
-  C.doMes.forEach(function(d,i){
-    var v=vals[i],x=pl+i*slot+(slot-bw)/2;
-    g+='<rect x="'+x+'" y="'+y(v)+'" width="'+bw+'" height="'+(pt+gh-y(v))+'" rx="5" fill="'+cor(v/META)+'" opacity="'+(d===C.ult?1:.75)+'"/>';
+  // ── Turnos no mês: meta × realizado e t/h ──
+  // Horas de cada LINHA no turno = início da escala até o fim da Parada Final de Turno (hdFimTurnoLinha,
+  // mesma regra do Dashboard/Excel; máx. +3 h; sem ela, fim da escala). Ex.: Parada Final terminou 16h → T2 = 10 h.
+  // Meta da linha no turno = (meta diária da linha ÷ horas da escala do dia) × horas da linha.
+  // T1/T2: todas as linhas da escala. T3 (17h–21h, fora da escala): só as linhas com apontamento no T3 no dia.
+  // Horas do turno no dia = maior duração entre as linhas (relógio). t/h = kg ÷ horas; meta t/h = meta ÷ horas.
+  // Dia sem produção no turno não entra (não derruba o t/h; a perda aparece em "Feito no mês").
+  var durH=function(j){var i=hdHm(j.ini),f=hdHm(j.fim);if(i===null||f===null)return 0;var m=f-i;if(m<=0)m+=1440;return m/60;};
+  var durHEscala=function(d){var e=escalaDoDia(d).turnos;return Object.keys(e).reduce(function(a,k){return a+durH(e[k]);},0);};
+  var janAbs=function(d,t){
+    var j=hdJanela(d,t); if(j) return j;
+    if(t!==3) return null;
+    var i3=hdAbs(d,3,T3_EXTRA.ini); return i3===null?null:{ini:i3,fim:i3+calcMinutos(T3_EXTRA.ini,T3_EXTRA.fim)};
+  };
+  var turnoDia=function(d,t){
+    var J=janAbs(d,t); if(!J) return null;
+    var hs=durHEscala(d); if(!hs) return null;
+    var tl=(C.dias[d].tl||{})[t]||{}, meta=0, hMax=0, curto=false;
+    TVIMG_LINHAS.forEach(function(L){
+      if(t===3&&!((tl[L.k]||0)>0)) return;
+      var FT=hdFimTurnoLinha(d,J,(C.finaisPorL||{})[L.k]);
+      var hL=Math.max(0,(FT.fim-J.ini)/60);
+      meta+=L.meta/hs*hL; if(hL>hMax) hMax=hL;
+      if(FT.temFinal&&FT.fim<J.fim) curto=true;
+    });
+    return {meta:meta,horas:hMax,kg:C.dias[d].tur[t]||0,curto:curto};
+  };
+  var linhasT3={};
+  C.doMes.forEach(function(d){var tl=(C.dias[d].tl||{})[3]||{};TVIMG_LINHAS.forEach(function(L){if((tl[L.k]||0)>0)linhasT3[L.tag]=1;});});
+  var TU={};
+  [1,2,3].forEach(function(t){
+    var o={kg:0,horas:0,meta:0,dias:0,diasCurtos:0,kgDia:D.tur[t]||0,metaDia:0,horasDia:0};
+    C.doMes.forEach(function(d){
+      var x=turnoDia(d,t); if(!x||!x.kg) return;
+      o.kg+=x.kg; o.horas+=x.horas; o.meta+=x.meta; o.dias++; if(x.curto) o.diasCurtos++;
+    });
+    var xu=turnoDia(C.ult,t);
+    if(xu&&(xu.kg||escalaDoDia(C.ult).turnos[t])){ o.metaDia=xu.meta; o.horasDia=xu.horas; }
+    o.jan=escalaDoDia(C.ult).turnos[t]||(t===3?T3_EXTRA:null);
+    o.metaH=o.horas?o.meta/o.horas:(xu&&xu.horas?xu.meta/xu.horas:0);
+    TU[t]=o;
   });
-  g+='<line x1="'+pl+'" x2="'+W+'" y1="'+y(META)+'" y2="'+y(META)+'" stroke="#16532A" stroke-width="2.5" stroke-dasharray="10 6"/>';
-  C.doMes.forEach(function(d,i){
-    var v=vals[i],x=pl+i*slot+(slot-bw)/2+bw/2;
-    g+='<text x="'+x+'" y="'+(y(v)-8)+'" fill="#1d2b22" font-size="19" font-weight="800" text-anchor="middle" stroke="#fff" stroke-width="6" paint-order="stroke">'+fT(v)+'</text>'+
-       '<text x="'+x+'" y="'+(H-12)+'" fill="'+(d===C.ult?"#16532A":"#5c6f62")+'" font-size="17" font-weight="'+(d===C.ult?800:400)+'" text-anchor="middle">'+d.slice(8,10)+'/'+d.slice(5,7)+'</text>';
+  var turnosVis=[1,2,3].filter(function(t){return t<3||TU[t].kg>0;});
+  h+='<div class="rd" style="grid-template-columns:repeat('+turnosVis.length+',1fr)">';
+  turnosVis.forEach(function(t){
+    var o=TU[t], pMes=o.meta?o.kg/o.meta:NaN, tph=o.horas?o.kg/o.horas:0, pD=o.metaDia?o.kgDia/o.metaDia:NaN;
+    var j=o.jan?o.jan.ini.slice(0,2)+'h–'+o.jan.fim.slice(0,2)+'h':'';
+    h+='<div class="cd" style="border-top:6px solid #16532A;display:flex;flex-direction:column;gap:6px">'+
+      '<div style="display:flex;justify-content:space-between;align-items:center"><div style="font-size:30px;font-weight:800;color:#16532A">Turno '+t+(t===3&&Object.keys(linhasT3).length?' <span style="font-size:18px;color:#5c6f62;font-weight:700">· '+Object.keys(linhasT3).sort().join(", ")+'</span>':'')+'</div>'+
+        '<div style="font-size:17px;font-weight:800;color:#fff;background:#A0C426;border-radius:20px;padding:3px 14px">'+j+(o.jan?' · '+durH(o.jan).toLocaleString("pt-BR")+' h':'')+'</div></div>'+
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:4px">'+
+        '<div><div class="rot" style="font-size:15px">t/h no mês</div><div class="med" style="font-size:56px;color:'+cor(o.metaH?tph/o.metaH:0)+'">'+(tph/1000).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+'</div>'+
+          '<div class="mt">Meta: <b>'+(o.metaH/1000).toLocaleString("pt-BR",{minimumFractionDigits:1,maximumFractionDigits:1})+' t/h</b></div></div>'+
+        '<div><div class="rot" style="font-size:15px">Feito no mês</div><div class="med" style="font-size:44px;color:'+cor(pMes)+'">'+fT(o.kg)+' t</div>'+
+          '<div class="mt">Meta: <b>'+fT(o.meta)+' t</b> · <b style="color:'+cor(pMes)+'">'+fP(pMes)+'</b></div></div>'+
+      '</div>'+barra(isFinite(pMes)?pMes:0)+
+      '<div class="mi" style="margin-top:8px;font-size:18px;white-space:nowrap;gap:10px"><span>Meta do turno: <b style="color:#1d2b22">'+fT(o.meta/(o.dias||1))+' t/dia</b></span><span>'+o.dias+' dia'+(o.dias!==1?'s':'')+' · '+o.horas.toLocaleString("pt-BR",{maximumFractionDigits:1})+' h'+(o.diasCurtos?' · '+o.diasCurtos+' fim antecip.':'')+'</span></div>'+
+      '<div class="mi" style="font-size:19px;border-top:1px solid #e3eadf;padding-top:8px"><span>Dia '+dB(C.ult).slice(0,5)+': <b style="color:'+(o.metaDia?cor(pD):"#5c6f62")+'">'+(o.kgDia?fT(o.kgDia)+' t':'sem produção')+'</b></span>'+
+        '<span>'+(o.metaDia?o.horasDia.toLocaleString("pt-BR",{maximumFractionDigits:1})+' h · meta '+fT(o.metaDia)+' t · <b style="color:'+cor(pD)+'">'+fP(pD)+'</b>':'')+'</span></div>'+
+      '</div>';
   });
-  g+='</svg>';
-  h+='<div class="rd"><div class="cd" style="display:flex;flex-direction:column"><div style="display:flex;justify-content:space-between;align-items:baseline"><div class="rot">Total diário de '+MES+' (t) × meta de '+fT(META)+' t</div>'+
-    '<div class="lg"><span><i style="background:#2E9E4F"></i>≥ 100%</span><span><i style="background:#E0A100"></i>90–99%</span><span><i style="background:#D9452F"></i>&lt; 90%</span><span><i style="background:#16532A"></i>meta</span></div></div>'+g+'</div>';
-  h+='<div class="cd"><div class="rot">Produção por turno — '+dB(C.ult).slice(0,5)+'</div>';
-  [1,2,3].forEach(function(t){var v=D.tur[t]||0;h+='<div class="tr"><span>Turno '+t+'</span><b>'+(v?fK(v)+' kg':'<span style="color:#a3b3a8;font-size:24px">sem produção</span>')+'</b></div>';});
-  h+='<div class="tr" style="border:none"><span style="color:#16532A;font-weight:800">Total</span><b style="color:'+cor(pDia)+'">'+fK(D.tot)+' kg</b></div></div></div></div>';
+  h+='</div></div>';
   return h;
 }
 
