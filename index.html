@@ -1870,6 +1870,8 @@ function iniciarApp(){
   // Agora escuta só (a) OPs com data nos últimos OPS_JANELA_DIAS dias e (b) OPs ainda abertas (qualquer data).
   // Datas mais antigas são buscadas sob demanda (filtros de data / botão "histórico completo").
   opsIniciarListeners();
+  // Sequenciamento do Libracom (publicado pelo robô, poucos KB): valida lote ao gravar + faixa "lote sem OP"
+  if(SES&&(SES.perfil==='pcp'||SES.perfil==='admin')) iniciarLibSeq();
   // Listener de OPs concluidas NA EXTRUSAO — usado para alertar o ensaque
   // antes de finalizar uma OP que a extrusao ainda nao terminou
   DB.ref('extrusao_op_concluida').on('value', function(snap){
@@ -2863,6 +2865,7 @@ function opsAtualizou(){
     autoAvancarOPsAtrasadas();
     ld(false);
     try{renderAlertaDuplicadas();}catch(e){}
+    try{renderAlertaLoteLib();}catch(e){}
     if(OPS_RENDER_PEND){var fn=OPS_RENDER_PEND;OPS_RENDER_PEND=false;try{if(typeof fn==='function')fn();}catch(e){}}
     opsRerenderTela();
   },80);
@@ -2977,6 +2980,65 @@ function avisarOpDuplicada(id,lote,existente,acao){
     linha:existente.linha||'',por:SES.login,em:agora(),bloqueada:true});}catch(e){}
 }
 // Faixa de alerta para PCP/admin: duplicadas que já existem no sistema (ex.: criadas antes desta trava ou por outro caminho)
+// ============================================================
+// CRUZAMENTO COM O LIBRACOM (sequenciamento publicado pelo robô em libracom_seq/{L1..L5})
+// O PCP cria a OP primeiro no Libracom: ao gravar aqui o lote JÁ deve estar no sequenciamento da linha.
+// 1) Ao criar/alterar lote: avisa se o lote não está no sequenciamento da linha (e sugere o mais parecido).
+// 2) Faixa para PCP/admin: lote no sequenciamento do Libracom sem nenhuma OP aberta com esse lote.
+// ============================================================
+var LIB_SEQ=null;
+function libLk(linha){var m=String(linha||'').match(/Linha\s*(\d)/i);return m?('L'+m[1]):'';}
+function libSeqLotes(lk){var x=LIB_SEQ&&LIB_SEQ[lk];return (x&&x.lista||[]).map(function(i){return String(i.lote||i.ordem||'').trim();}).filter(Boolean);}
+function libSeqHora(lk){var x=LIB_SEQ&&LIB_SEQ[lk];if(!x||!x.atualizadoEm)return '';try{return new Date(x.atualizadoEm).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}catch(e){return '';}}
+function libParecido(alvo,lista){var best='',bd=1e18;alvo=String(alvo||'');
+  lista.forEach(function(l){var d=0;for(var i=0;i<11;i++)if(l[i]!==alvo[i])d++;if(d<bd){bd=d;best=l;}});return bd<=3?best:'';}
+function iniciarLibSeq(){
+  try{DB.ref('libracom_seq').on('value',function(sn){LIB_SEQ=sn.val()||{};try{renderAlertaLoteLib();}catch(e){}});}catch(e){}
+}
+// usado ao gravar: devolve '' (ok) ou o texto do aviso
+function loteForaLibracom(lote,linha){
+  lote=String(lote||'').trim();var lk=libLk(linha);
+  if(!lote||!lk||!LIB_SEQ||!LIB_SEQ[lk]) return '';           // sem dado do Libracom: não avisa
+  var lotes=libSeqLotes(lk);
+  if(lotes.indexOf(lote)>=0) return '';
+  var outra=Object.keys(LIB_SEQ).filter(function(k){return k!==lk&&libSeqLotes(k).indexOf(lote)>=0;})[0];
+  if(outra) return 'O lote '+lote+' está no sequenciamento da '+outra.replace('L','Linha ')+' do Libracom, não da '+lk.replace('L','Linha ')+'.';
+  var usados={};OPS.forEach(function(o){if(o.status!=='Concluida')usados[normOpLote(o.lote)]=1;});
+  var livres=lotes.filter(function(l){return !usados[normOpLote(l)];});
+  var par=libParecido(lote,livres);
+  return 'O lote '+lote+' NÃO está no sequenciamento da '+lk.replace('L','Linha ')+' do Libracom'+
+    (libSeqHora(lk)?' (atualizado às '+libSeqHora(lk)+')':'')+'.'+
+    (par?'\nNo Libracom existe o lote '+par+' sem OP — não seria esse?':
+     (livres.length?'\nLotes do Libracom nesta linha ainda sem OP: '+livres.join(', '):''));
+}
+function renderAlertaLoteLib(){
+  if(!(SES&&(SES.perfil==='pcp'||SES.perfil==='admin'))||!LIB_SEQ||!OPS_CARREGADO) return;
+  var abertas=OPS.filter(function(o){return o.status!=='Concluida';});
+  var porLote={};abertas.forEach(function(o){porLote[normOpLote(o.lote)]=o;});
+  var itens=[];
+  ['L1','L2','L4','L5'].forEach(function(lk){
+    libSeqLotes(lk).forEach(function(l){
+      if(porLote[normOpLote(l)]) return;
+      // OP parecida na mesma linha (lote com até 3 dígitos diferentes) = provável erro de digitação
+      var cand=null,bd=99;abertas.forEach(function(o){if(libLk(o.linha)!==lk)return;var x=String(o.lote||''),d=0;for(var i=0;i<11;i++)if(x[i]!==l[i])d++;if(d<bd){bd=d;cand=o;}});
+      itens.push({lk:lk,lote:l,cand:bd<=3?cand:null});
+    });
+  });
+  var el=G('alerta-lote-lib');
+  if(!el){el=document.createElement('div');el.id='alerta-lote-lib';
+    el.style.cssText='position:fixed;right:12px;top:72px;z-index:9998;max-width:440px;background:#fdecea;border:2px solid #c0392b;border-radius:10px;padding:10px 14px;font-size:13px;color:#7b1d12;box-shadow:0 4px 16px rgba(0,0,0,.18)';
+    document.body.appendChild(el);}
+  if(!itens.length){el.style.display='none';return;}
+  var h='<div style="display:flex;justify-content:space-between;gap:8px"><b>⚠ Lote no Libracom sem OP no sistema</b><span style="cursor:pointer" onclick="this.parentNode.parentNode.style.display=\'none\'">✕</span></div>'+
+        '<div style="font-size:12px;margin:2px 0 4px">A moagem não inicia enquanto o lote não bater.</div>';
+  itens.forEach(function(it){
+    h+='<div style="margin-top:6px"><b>'+it.lk.replace('L','Linha ')+'</b>: lote <b>'+it.lote+'</b>'+
+      (it.cand?' — parecida: OP <b>'+it.cand.id+'</b> (lote '+it.cand.lote+') <button onclick="abrirEd(\''+it.cand.fbKey+'\')" style="margin-left:4px;border:1px solid #c0392b;background:#fff;border-radius:6px;padding:2px 8px;cursor:pointer;font-size:12px">Corrigir</button>':
+       ' — cadastre a OP ou confira o lote')+'</div>';
+  });
+  el.innerHTML=h;el.style.display='';
+}
+
 function renderAlertaDuplicadas(){
   if(!(SES&&(SES.perfil==='pcp'||SES.perfil==='admin'))) return;
   var grupos={};
@@ -2995,6 +3057,30 @@ function renderAlertaDuplicadas(){
   el.innerHTML=h;el.style.display='';
 }
 
+// ============================================================
+// LOTE SUSPEITO — aviso (não bloqueia) para erro de digitação no lote.
+// Base 09/2026–12/2026: em 99% das OPs o lote fica a menos de ±12.000 do número da OP
+// (comparando os 8 primeiros dígitos). Ex. real 16/12: OP 06901901001 com lote 06801901002
+// (8 no lugar do 9) — a moagem não iniciou porque o Libracom dosava o lote 06901901002.
+// ============================================================
+function loteSuspeito(id,lote){
+  id=String(id||'').trim(); lote=String(lote||'').trim();
+  if(!lote) return '';
+  if(!/^\d{11}$/.test(lote)) return 'O lote "'+lote+'" não tem 11 números (padrão: 06901901002).';
+  if(/^\d{11}$/.test(id)){
+    var d=Math.abs(parseInt(lote.slice(0,8),10)-parseInt(id.slice(0,8),10));
+    if(d>20000) return 'O lote '+lote+' está muito longe do número da OP '+id+'.\nConfira se não houve erro de digitação (ex.: 068… no lugar de 069…).';
+  }
+  return '';
+}
+function confirmarLote(id,lote,acao,linha){
+  var m=[loteSuspeito(id,lote),loteForaLibracom(lote,linha)].filter(Boolean).join('\n\n');
+  if(!m) return true;
+  var ok=confirm('⚠ CONFIRA O LOTE\n\n'+m+'\n\nLote errado = a moagem não reconhece a OP no Libracom e não aponta nada.\n\nOK = gravar assim mesmo   |   Cancelar = corrigir');
+  addLog(ok?'ALERTA_LOTE_CONFIRMADO':'ALERTA_LOTE_CORRIGIR',acao+': OP '+id+' lote '+lote);
+  return ok;
+}
+
 function salvarOP(){
   var prod=resolveProdutoDigitado();
   if(!prod){toast('Selecione um produto valido da lista de busca','err');return;}
@@ -3003,6 +3089,7 @@ function salvarOP(){
   var opIdFinal=nopidVal||('OP-'+new Date().getFullYear()+'-'+uid().slice(0,6).toUpperCase());
   var dupNova=opDuplicada(opIdFinal,G('nopl').value,null);
   if(dupNova){avisarOpDuplicada(opIdFinal,G('nopl').value,dupNova,'NOVA_OP');return;}
+  if(!confirmarLote(opIdFinal,G('nopl').value,'NOVA_OP',G('nopln').value)) return;
   var op={
     id:opIdFinal,
     idBusca:opIdFinal.toLowerCase(), // campo indexado p/ busca rápida (orderByChild + startAt/endAt) — evita full-scan de ops/
@@ -3134,6 +3221,9 @@ function salvarEdicao(){
   // Busca data anterior da OP para saber se mudou
   var op=null;
   for(var i=0;i<OPS.length;i++){if(OPS[i].fbKey===fbKey){op=OPS[i];break;}}
+  if(!op||normOpLote(novoLote)!==normOpLote(op.lote)||normOpLote(novoId)!==normOpLote(op.id)||(G('edln').value||'')!==(op.linha||'')){
+    if(!confirmarLote(novoId,novoLote,'EDITAR_OP',G('edln').value)) return;
+  }
 
   // Regra: OP que AINDA NÃO começou na moagem pode ser editada por completo.
   // Se já começou na moagem (ou já tem kg apontado na extrusão/ensaque), número, lote, linha e tipo
