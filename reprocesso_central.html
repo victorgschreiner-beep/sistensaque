@@ -1284,7 +1284,12 @@ function renderCardsFinosExtrusao(fonteKey,linhas){
   h+=card('mc-extrusao','Extrusão — total',total,'kg — 100%');
   h+=card('mc-extrusao','Sem os finos',total-totalFinos,'kg — '+pct(total-totalFinos,total)+'% do total');
   h+=card('mc-finos','Finos',totalFinos,'kg — '+pct(totalFinos,total)+'% do total');
-  var turnos=Object.keys(geralTurno).sort();
+  // Turnos 1, 2 e 3 sempre aparecem, mesmo sem reprocesso lancado — antes a lista
+  // saia so' de quem tinha reprocesso e o turno zerado sumia da tela.
+  var setTurnos={'1':1,'2':1,'3':1};
+  Object.keys(geralTurno).concat(Object.keys(PROD.turno)).forEach(function(t){ setTurnos[t]=1; });
+  var turnos=Object.keys(setTurnos).sort();
+  turnos.forEach(function(t){ geralTurno[t]=geralTurno[t]||0; });
   h+='</div><div style="'+tit+'">Extrusão por turno</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;margin-bottom:12px">';
   turnos.forEach(function(t){
     h+=card('mc-extrusao',t==='?'?'Sem turno':'Turno '+t,geralTurno[t],'kg — '+pct(geralTurno[t],total)+'% do total • finos '+fN(finosTurno[t]||0)+' kg • <b title="'+prodTip(geralTurno[t],PROD.turno[t])+'">'+pctProdTxt(geralTurno[t],PROD.turno[t])+' da produção</b>');
@@ -1485,7 +1490,13 @@ function renderDashboardConsolidado(){
     console.warn('[Central] extrusao_apts:',e.message); toast('Nao foi possivel ler a producao da Extrusao: '+e.message,'err'); return null;
   }));
 
-  Promise.all([pEnsaqueOP,pEnsaqueGeral,pEnvasePet,pExtrusao,pCentral,pOps,pMoagem,pFinosExtrusao,pProduzido]).then(function(res){
+  // Paradas da Extrusao (extrusao_paradas.reprocessoKg) — mesma fonte do resumo do
+  // turno no extrusao.html; somente leitura. Se falhar, usa so' o extrusao_turno.
+  var pParadas = _cron('extrusao_paradas', DB.ref('extrusao_paradas').orderByChild('data').startAt(di).endAt(df).once('value').catch(function(e){
+    console.warn('[Central] extrusao_paradas:',e.message); toast('Nao foi possivel ler as paradas da Extrusao: '+e.message+' — turnos nao finalizados podem faltar','err'); return null;
+  }));
+
+  Promise.all([pEnsaqueOP,pEnsaqueGeral,pEnvasePet,pExtrusao,pCentral,pOps,pMoagem,pFinosExtrusao,pProduzido,pParadas]).then(function(res){
     ld(false);
     console.log('[Central] total: '+Math.round(performance.now()-_t0)+' ms');
     var rows=[];
@@ -1535,12 +1546,36 @@ function renderDashboardConsolidado(){
     //    PRODUCAO (decodificada via encId), nao mais agregado por turno.
     //    Continua sem codigo/tipo/motivo individual — a origem nao registra
     //    isso hoje, so' o kg por linha/turno (ver analise no chat).
+    //    FONTE PRINCIPAL: soma das paradas (aparece mesmo sem "Finalizar Turno" e
+    //    reflete correcoes). extrusao_turno so' entra onde nao ha reprocesso nas
+    //    paradas (dias antigos, digitado por turno) — nunca soma as duas fontes.
+    var reprocParadas={};
+    if(res[9] && res[9].exists()) res[9].forEach(function(c){
+      var v=c.val();
+      var kg=Number(v&&v.reprocessoKg)||0;
+      if(kg<=0||!v.linha) return;
+      var ch=v.data+'|'+v.turno+'|'+encIdLinha(v.linha);
+      var g=reprocParadas[ch]||(reprocParadas[ch]={data:v.data,turno:v.turno,linha:v.linha,kg:0,por:[]});
+      g.kg+=kg;
+      var quem=v.operadorFechamento||v.operador;
+      if(quem && g.por.indexOf(quem)===-1) g.por.push(quem);
+    });
+    Object.keys(reprocParadas).forEach(function(ch){
+      var g=reprocParadas[ch];
+      rows.push({
+        data:g.data, fonte:'extrusao', setor:g.linha+' • T'+(g.turno||'—'),
+        tipo:'', peso:g.kg, motivo:'sem detalhamento por etiqueta (registro por linha/turno)',
+        codigo:'—', lancadoPor:g.por.join(', ')||'—',
+        origemApontamento:'Extrusão',
+        linhaProd:g.linha, turnoProd:g.turno
+      });
+    });
     if(res[3].exists()) res[3].forEach(function(c){
       var v=c.val();
       if(!v.reprocesso) return;
       Object.keys(v.reprocesso).forEach(function(k){
         var kg=Number(v.reprocesso[k])||0;
-        if(kg<=0) return;
+        if(kg<=0 || reprocParadas[v.data+'|'+v.turno+'|'+k]) return;
         var nomeLinha=LINHA_EXTRUSAO_DECODE[k]||k;
         rows.push({
           data:v.data, fonte:'extrusao', setor:nomeLinha+' • T'+(v.turno||'—'),
